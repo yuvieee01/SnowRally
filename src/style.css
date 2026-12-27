@@ -57,3 +57,26 @@ h2{margin:10px 0 18px;font-size:30px;letter-spacing:-.04em}
 dialog p{font-size:13px;color:#c0d0dc;line-height:1.5}
 .error{margin:20vh auto;padding:20px;background:#182a3a;max-width:420px}
 @media(max-width:700px){.location{display:none}.menu{width:43vw;left:6%}h1{font-size:clamp(48px,11vw,80px)}.intro{font-size:15px}.vignette{background:linear-gradient(90deg,#102132e8,#10213270 65%,transparent)}.driving-hint{max-width:50%;line-height:2}.footer span:last-child{display:none}}
+.inspection-panel{position:fixed;top:85px;left:4.2%;z-index:10;background:#152737ef;border:1px solid #728899;border-radius:8px;padding:12px;display:grid;gap:8px;width:245px;font-size:12px}
+.inspection-panel select,.inspection-panel button{background:#273d50;color:white;border:1px solid #60788a;border-radius:4px;padding:6px;font:inherit}
+.inspection-panel input{width:100%;accent-color:#ff9c52}
+.inspection-readout{font-variant-numeric:tabular-nums;color:#c7d5df}
+.scenario-buttons{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+.render-stats{position:fixed;bottom:4px;right:8px;z-index:20;background:#102030dc;color:#dceaf4;font:11px ui-monospace,monospace;padding:4px 7px;pointer-events:none}
+.lake-inspection .topbar,.lake-inspection .menu,.lake-inspection .hud,.lake-inspection .footer,.lake-inspection .vignette{display:none}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #ffffff24;font-size:14px}
+.setting select{background:#273d50;color:#fff;border:1px solid #60788a;border-radius:4px;padding:6px}
+.setting input{accent-color:#ff9c52;max-width:150px}
+.quality-buttons{display:flex;gap:3px}
+.quality-buttons button{background:#273d50;color:#dbe7ef;border:1px solid #60788a;border-radius:4px;padding:5px;font-size:11px}
+.quality-buttons button[aria-pressed="true"]{color:#17232c;background:#ff9c52;border-color:#ff9c52}
+@media(max-height:650px){
+  .menu{top:50%;transform:translateY(-43%)}
+  h1{font-size:clamp(52px,15vh,105px);margin:14px 0 13px}
+  .intro{margin-bottom:13px}
+  .primary{padding:11px 16px}
+  .secondary{padding:8px 14px;margin-top:6px}
+  .menu-note{margin-top:10px}
+  .topbar{padding-top:15px}
+  .footer{bottom:12px}
+}

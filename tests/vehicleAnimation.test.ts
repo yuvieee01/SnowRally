@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createVehicle } from '../src/world.ts';
+import { VehicleAnimator } from '../src/vehicleAnimation.ts';
+import { createCar, type Actions } from '../src/physics.ts';
+import { createSnowTextures } from '../src/snowMaterials.ts';
+import { TireTracks } from '../src/tireTracks.ts';
+
+const idle: Actions = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
+test('wheel axles follow signed motion and front steering returns to neutral', () => {
+  const rig = createVehicle(), animator = new VehicleAnimator(rig), car = createCar();
+  car.yaw = 0; car.vz = 10;
+  animator.update(car, { ...idle, left: true }, 0.1);
+  assert.ok(rig.wheels.every(w => w.spin > 0));
+  assert.ok(rig.wheels.filter(w => w.front).every(w => w.pivot.rotation.y > 0));
+  assert.ok(rig.wheels.filter(w => !w.front).every(w => w.pivot.rotation.y === 0));
+  const angle = rig.wheels[1].pivot.rotation.y;
+  car.vz = -10;
+  const spin = rig.wheels[1].spin;
+  animator.update(car, idle, 0.1);
+  assert.ok(rig.wheels[1].spin < spin);
+  assert.ok(rig.wheels[1].pivot.rotation.y < angle);
+  car.vz = 0;
+  const stopped = rig.wheels.map(w => w.spin);
+  animator.update(car, idle, 0.1);
+  assert.deepEqual(rig.wheels.map(w => w.spin), stopped);
+  animator.reset();
+  assert.ok(rig.wheels.every(w => w.spin === 0));
+});
+test('generated maps contain variation and tire geometry persists until cleared', () => {
+  const maps = createSnowTextures(32);
+  const data = maps.normal.image.data as Uint8Array;
+  assert.ok(data.some((v, i) => i % 4 === 0 && v !== 128));
+  assert.equal(maps.albedo.wrapS, THREE.RepeatWrapping);
+  const tracks = new TireTracks(), car = createCar();
+  tracks.update(car);
+  car.z += 1;
+  tracks.update(car);
+  assert.ok(tracks.mesh.geometry.drawRange.count > 0);
+  tracks.clear();
+  assert.equal(tracks.mesh.geometry.drawRange.count, 0);
+});

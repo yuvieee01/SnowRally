@@ -37,6 +37,8 @@ Press E once to spend the entire stored boost in a burst.
 - Simcade driving, drifting and earned boost
 - Different snow and ice traction
 - Boundary collisions and nearby recovery
+- Animated wheels, suspension, snow spray and tire trails
+- Winter lighting, reflective ice and configurable cinematic graphics
 - Speed and boost HUD, pause and restart
 
 ## Development
@@ -54,4 +56,4 @@ For a production preview, run `npm run preview` after building.
 
 Import the repository into Vercel. The included configuration builds with `npm run build` and serves `dist`.
 
-Multiplayer, endless driving and advanced cinematic rendering are planned for later stages.
+Multiplayer and endless driving are planned for later stages.

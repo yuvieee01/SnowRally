@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { center, tangent, nearest, surfaceAt, TAU } from './track.ts';
+import { roadHeight } from './terrain.ts';
+import { createWheel, type WheelRig } from './vehicleAnimation.ts';
+import { createSnowTextures } from './snowMaterials.ts';
+import { createWinterLighting, contactOcclusionTexture } from './winterLighting.ts';
+import { createFrozenPond, addSnowScattering } from './iceReflection.ts';
 
 function randomGenerator(seed: number) {
   return () => {
@@ -9,66 +14,63 @@ function randomGenerator(seed: number) {
   };
 }
 
-export function createWorld(scene: THREE.Scene) {
+export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   const random = randomGenerator(4371);
-  scene.background = new THREE.Color(0xb5cbd8);
-  scene.fog = new THREE.FogExp2(0xb5cbd8, 0.0029);
+  const lighting = createWinterLighting(renderer);
+  scene.background = lighting.sky;
+  scene.environment = lighting.environment;
+  scene.environmentIntensity = 0.55;
+  scene.fog = new THREE.FogExp2(0xc8d2d9, 0.0029);
 
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(850, 32, 20),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: {
-        top: { value: new THREE.Color(0x42769a) },
-        horizon: { value: new THREE.Color(0xd5dce0) },
-        low: { value: new THREE.Color(0xa9c3d2) },
-      },
-      vertexShader: `varying vec3 direction;
-        void main() { direction = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 low; varying vec3 direction;
-        void main() { float h = normalize(direction).y;
-          vec3 c = mix(horizon, top, smoothstep(0.0, 0.65, h));
-          c = mix(c, low, 1.0 - smoothstep(-0.45, 0.0, h));
-          gl_FragColor = vec4(c, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    })
-  );
-  scene.add(sky);
-
+  const snowMaps = createSnowTextures();
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800),
-    new THREE.MeshStandardMaterial({ color: 0xdbe6ec, roughness: 1 }));
+    new THREE.MeshStandardMaterial({ color: 0xdbe6ec, roughness: 1, map: snowMaps.albedo,
+      normalMap: snowMaps.normal, normalScale: new THREE.Vector2(0.42, 0.42), roughnessMap: snowMaps.roughness }));
+  const scatterEnabled = !(import.meta.env.DEV && new URLSearchParams(location.search).has('no-scattering'));
+  if (scatterEnabled) addSnowScattering(ground.material);
+  const groundUV = ground.geometry.attributes.uv;
+  for (let i = 0; i < groundUV.count; i++) groundUV.setXY(i, (groundUV.getX(i) - 0.5) * 150, (groundUV.getY(i) - 0.5) * 150);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
 
   // A continuous ribbon follows the same centerline queried by the simulation.
-  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [], snowIndices: number[] = [], iceIndices: number[] = [], uvs: number[] = [];
   const segments = 720;
   for (let i = 0; i <= segments; i++) {
     const t = i / segments * TAU;
     const p = center(t), d = tangent(t);
     const ice = surfaceAt(t) === 'ice';
-    for (const side of [-1, 1]) {
-      positions.push(p.x + d.z * CONFIG.roadWidth * side, 0.055, p.z - d.x * CONFIG.roadWidth * side);
+    const offsets = [-CONFIG.boundary - 1, -CONFIG.roadWidth, -4.5, 0, 4.5, CONFIG.roadWidth, CONFIG.boundary + 1];
+    for (let j = 0; j < offsets.length; j++) {
+      const offset = offsets[j], x = p.x + d.z * offset, z = p.z - d.x * offset;
+      positions.push(x, roadHeight(x, z, Math.abs(offset)), z);
+      uvs.push(x / 12, z / 12);
       const color = new THREE.Color(ice ? 0x86afc2 : 0xb3c4ce);
       color.multiplyScalar(0.96 + random() * 0.05);
       colors.push(color.r, color.g, color.b);
-    }
-    if (i < segments) {
-      const n = i * 2;
-      indices.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+      if (i < segments && j < offsets.length - 1) {
+        const n = i * offsets.length + j;
+        (ice ? iceIndices : snowIndices).push(n, n + offsets.length, n + 1, n + 1, n + offsets.length, n + offsets.length + 1);
+      }
     }
   }
   const roadGeometry = new THREE.BufferGeometry();
+  indices.push(...snowIndices, ...iceIndices);
   roadGeometry.setIndex(indices);
+  roadGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  roadGeometry.addGroup(0, snowIndices.length, 0);
+  roadGeometry.addGroup(snowIndices.length, iceIndices.length, 1);
   roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   roadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   roadGeometry.computeVertexNormals();
-  const road = new THREE.Mesh(roadGeometry, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.62, side: THREE.DoubleSide,
-  }));
+  const road = new THREE.Mesh(roadGeometry, [
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, side: THREE.DoubleSide,
+      map: snowMaps.albedo, normalMap: snowMaps.normal, normalScale: new THREE.Vector2(0.3, 0.3), roughnessMap: snowMaps.roughness }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.16, side: THREE.DoubleSide,
+      normalMap: snowMaps.normal, normalScale: new THREE.Vector2(0.06, 0.06), roughnessMap: snowMaps.roughness }),
+  ]);
+  if (scatterEnabled) addSnowScattering(road.material[0]);
   road.receiveShadow = true;
   scene.add(road);
   // Snow berms visually mark the collision boundary.
@@ -93,7 +95,7 @@ export function createWorld(scene: THREE.Scene) {
   const trees: { x: number; z: number; h: number; angle: number }[] = [];
   for (let i = 0; i < 7200 && trees.length < 1900; i++) {
     const x = (random() - 0.5) * 850, z = (random() - 0.5) * 750;
-    if (nearest(x, z).distance < 22 + random() * 8) continue;
+    if (nearest(x, z).distance < 22 + random() * 8 || (x / 46) ** 2 + (z / 36) ** 2 < 1) continue;
     trees.push({ x, z, h: 5 + random() * 10, angle: random() * TAU });
   }
   // Layered, irregular boughs with snow on their upper slopes.
@@ -126,16 +128,38 @@ export function createWorld(scene: THREE.Scene) {
   treeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(treePositions, 3));
   treeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(treeColors, 3));
   treeGeometry.computeVertexNormals();
-  const forest = new THREE.InstancedMesh(treeGeometry, new THREE.MeshStandardMaterial({
+  const treeMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 1, flatShading: true, side: THREE.DoubleSide,
-  }), trees.length);
-  trees.forEach((tree, i) => {
-    dummy.position.set(tree.x, 0, tree.z);
-    dummy.rotation.set(0, tree.angle, 0);
-    dummy.scale.setScalar(tree.h);
-    dummy.updateMatrix(); forest.setMatrixAt(i, dummy.matrix);
   });
-  scene.add(forest);
+  const cells = new Map<string, typeof trees>();
+  for (const tree of trees) {
+    const key = Math.floor(tree.x / 85) + ',' + Math.floor(tree.z / 85);
+    const cell = cells.get(key) ?? [];
+    cell.push(tree); cells.set(key, cell);
+  }
+  for (const cell of cells.values()) {
+    const forest = new THREE.InstancedMesh(treeGeometry, treeMaterial, cell.length);
+    cell.forEach((tree, i) => {
+      dummy.position.set(tree.x, 0, tree.z);
+      dummy.rotation.set(0, tree.angle, 0);
+      dummy.scale.setScalar(tree.h);
+      dummy.updateMatrix(); forest.setMatrixAt(i, dummy.matrix);
+    });
+    forest.castShadow = true; forest.receiveShadow = true;
+    forest.computeBoundingSphere();
+    scene.add(forest);
+  }
+  // Baked radial contact occlusion grounds trees without a screen-space pass.
+  const contact = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: contactOcclusionTexture(), transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), trees.length);
+  trees.forEach((tree, i) => {
+    dummy.position.set(tree.x, 0.012, tree.z);
+    dummy.rotation.set(-Math.PI / 2, 0, 0);
+    dummy.scale.set(tree.h * 0.66, tree.h * 0.66, 1);
+    dummy.updateMatrix(); contact.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(contact);
+  const pond = createFrozenPond(scene);
 
   // Irregular radial ridges form a varied, faceted alpine skyline.
   const mountainMaterial = new THREE.MeshStandardMaterial({
@@ -179,19 +203,28 @@ export function createWorld(scene: THREE.Scene) {
   const hemi = new THREE.HemisphereLight(0xd8eaff, 0x8299a8, 2.1);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffdfb2, 2.6);
-  sun.position.set(-100, 130, 75);
+  sun.position.set(-100, 65, 75);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -36; sun.shadow.camera.right = 36;
   sun.shadow.camera.top = 36; sun.shadow.camera.bottom = -36;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 350;
   sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.radius = 2.5;
+  sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun, sun.target);
-  return { sun, sky };
+  return { sun, pond };
 }
 
 export function createVehicle() {
+  const root = new THREE.Group();
+  const suspension = new THREE.Group();
+  suspension.position.y = 0.75;
+  root.add(suspension);
   const car = new THREE.Group();
+  car.position.y = -0.75;
+  suspension.add(car);
   const paint = new THREE.MeshStandardMaterial({ color: 0xe6522e, roughness: 0.35, metalness: 0.28 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x17232b, roughness: 0.75 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x294455, roughness: 0.22, metalness: 0.4 });
@@ -245,15 +278,14 @@ export function createVehicle() {
   for (const x of [-0.63, 0.63]) box(0.1, 0.22, 0.13, x, 1.22, -1.7, trim);
   box(1.98, 0.11, 0.36, 0, 1.36, -1.76, trim);
   box(1.75, 0.15, 0.13, 0, 0.66, -1.83, trim);
+  const wheels: WheelRig[] = [];
   for (const x of [-0.96, 0.96]) for (const z of [-1.18, 1.18]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 12), trim);
-    wheel.rotation.z = Math.PI / 2; wheel.position.set(x, 0.46, z);
-    wheel.castShadow = true; car.add(wheel);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.29, 10), white);
-    hub.rotation.z = Math.PI / 2; hub.position.copy(wheel.position); car.add(hub);
+    const wheel = createWheel(x, z, trim, white);
+    root.add(wheel.pivot);
+    wheels.push(wheel);
   }
   const tail = new THREE.MeshStandardMaterial({ color: 0xff3824, emissive: 0x9c1307, emissiveIntensity: 1.4 });
   for (const x of [-0.68, 0.68]) box(0.43, 0.2, 0.06, x, 0.96, -1.85, tail);
   box(0.55, 0.14, 0.07, 0, 0.77, -1.86, white);
-  return car;
+  return { root, suspension, wheels };
 }

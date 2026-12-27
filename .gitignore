@@ -7,3 +7,6 @@ dist/
 # Local development documentation
 /*.md
 !/README.md
+
+# Local visual verification captures
+/artifacts/

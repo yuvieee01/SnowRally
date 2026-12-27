@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { Keyboard } from './input.ts';
-import { createCar, stepCar, speed } from './physics.ts';
+import { createCar, stepCar, speed, type Actions } from './physics.ts';
+import { VehicleAnimator } from './vehicleAnimation.ts';
+import { TireTracks } from './tireTracks.ts';
+import { SnowSpray, addHeadlights } from './environmentEffects.ts';
+import { CinematicRenderer, loadGraphics, saveGraphics, type Quality } from './cinematicRenderer.ts';
+import { contactOcclusionTexture } from './winterLighting.ts';
 import { createWorld, createVehicle } from './world.ts';
 import './style.css';
 
@@ -19,6 +24,7 @@ app.innerHTML = `
     <p class="intro">Find your line through the winter forest.</p>
     <button id="drive" class="primary"><span>Start driving</span><span class="arrow">↗</span></button>
     <button id="controls" class="secondary"><span class="key-icon">⌨</span> Driving controls</button>
+    <button id="graphics" class="secondary">Graphics settings</button>
     <div class="menu-note"><span class="status-dot"></span> PLAYABLE PROTOTYPE</div>
   </main>
   <section id="hud" class="hud hidden" aria-label="Driving information">
@@ -44,11 +50,19 @@ app.innerHTML = `
     </div>
     <p>Hold Left Shift while steering at speed to drift and earn boost. Press E to spend all stored boost in one burst. Ice reduces grip and braking.</p>
   </dialog>
+  <dialog id="graphics-dialog">
+    <div class="dialog-head"><span class="eyebrow">DISPLAY</span><button id="close-graphics" aria-label="Close graphics settings">×</button></div>
+    <h2>Graphics</h2>
+    <div class="setting">Quality <div class="quality-buttons" role="group" aria-label="Graphics quality"><button data-quality="low">Low</button><button data-quality="medium">Medium</button><button data-quality="high">High</button></div></div>
+    <label class="setting">Motion blur <input id="blur" type="range" min="0" max="100" step="5"></label>
+    <p>Set motion blur to zero to disable it.</p>
+  </dialog>
   <dialog id="pause-dialog">
     <div class="eyebrow">DRIVING PAUSED</div><h2>Paused</h2>
     <button id="resume" class="primary">Resume driving <span>→</span></button>
     <button id="restart" class="secondary">Restart drive</button>
     <button id="menu-return" class="secondary">Return to menu</button>
+    <button id="pause-graphics" class="secondary">Graphics settings</button>
   </dialog>`;
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -67,24 +81,81 @@ try {
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 el('viewport').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const world = createWorld(scene);
+const world = createWorld(scene, renderer);
+const graphics = loadGraphics();
+const tracks = new TireTracks();
+scene.add(tracks.mesh);
 const vehicle = createVehicle();
-scene.add(vehicle);
+scene.add(vehicle.root);
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 5.1), new THREE.MeshBasicMaterial({
+  map: contactOcclusionTexture(), transparent: true, opacity: 0.38, depthWrite: false,
+  polygonOffset: true, polygonOffsetFactor: -1,
+}));
+contact.rotation.x = -Math.PI / 2; contact.position.y = 0.075;
+vehicle.root.add(contact);
+const spray = new SnowSpray();
+scene.add(spray.mesh);
+addHeadlights(vehicle.root);
+const devQuery = new URLSearchParams(location.search);
+if (import.meta.env.DEV && devQuery.has('grazing')) {
+  world.sun.intensity = 3.5;
+  scene.environmentIntensity = 0.25;
+  scene.traverse(object => { if (object instanceof THREE.HemisphereLight) object.intensity = 0.6; });
+}
+if (import.meta.env.DEV && devQuery.has('night')) {
+  scene.backgroundIntensity = 0.12;
+  scene.environmentIntensity = 0.14;
+  if (scene.fog instanceof THREE.FogExp2) scene.fog.color.set(0x354860);
+  scene.traverse(object => {
+    if (object instanceof THREE.DirectionalLight) object.intensity = 0.25;
+    if (object instanceof THREE.HemisphereLight) object.intensity = 0.2;
+  });
+}
+const animator = new VehicleAnimator(vehicle);
+const lakeInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('lake-inspection');
+if (lakeInspection) document.body.classList.add('lake-inspection');
+let stats: import('./renderStats.ts').RenderStats | undefined;
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('render-stats')) {
+  import('./renderStats.ts').then(({ RenderStats }) => { stats = new RenderStats(); });
+}
+let inspection: import('./vehicleInspection.ts').VehicleInspection | undefined;
+let lastInput: Actions = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('vehicle-inspection')) {
+  import('./vehicleInspection.ts').then(({ VehicleInspection }) => {
+    inspection = new VehicleInspection(vehicle, tracks, spray);
+    setMode('playing');
+  });
+}
 const camera = new THREE.PerspectiveCamera(58, 1, 0.15, 1800);
+const cinematic = new CinematicRenderer(renderer, scene, camera);
+renderer.info.autoReset = false;
+function applyGraphics() {
+  const ratio = Math.min(window.devicePixelRatio, graphics.quality === 'high' ? 1.6 : graphics.quality === 'medium' ? 1.2 : 1);
+  renderer.setPixelRatio(ratio);
+  cinematic.resize(window.innerWidth, window.innerHeight, ratio);
+  world.pond.setResolution(graphics.quality === 'high' ? 512 : graphics.quality === 'medium' ? 256 : 128);
+  const shadowSize = graphics.quality === 'high' ? 1024 : graphics.quality === 'medium' ? 512 : 256;
+  if (world.sun.shadow.mapSize.x !== shadowSize) {
+    world.sun.shadow.map?.dispose(); world.sun.shadow.map = null;
+    world.sun.shadow.mapSize.set(shadowSize, shadowSize);
+  }
+}
+applyGraphics();
 const target = new THREE.Vector3(), desired = new THREE.Vector3(), look = new THREE.Vector3();
-const lightOffset = new THREE.Vector3(-100, 130, 75);
+const lightOffset = new THREE.Vector3(-100, import.meta.env.DEV && devQuery.has('grazing') ? 15 : 65, 75);
 let snapCamera = true;
 
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  applyGraphics();
 }
 window.addEventListener('resize', resize);
 resize();
@@ -92,6 +163,7 @@ resize();
 function setMode(next: typeof mode) {
   mode = next;
   keyboard.clear();
+  lastInput = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
   menu.classList.toggle('hidden', next !== 'menu');
   hud.classList.toggle('hidden', next === 'menu');
   document.body.classList.toggle('driving', next !== 'menu');
@@ -99,19 +171,34 @@ function setMode(next: typeof mode) {
   if (next !== 'paused' && pauseDialog.open) pauseDialog.close();
 }
 function restart() {
-  car = createCar(); snapCamera = true; setMode('playing');
+  car = createCar(); tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; setMode('playing');
 }
 el('drive').onclick = restart;
 el('controls').onclick = () => guide.showModal();
+const graphicsDialog = el<HTMLDialogElement>('graphics-dialog');
+const qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quality]')), blur = el<HTMLInputElement>('blur');
+function showQuality() {
+  for (const button of qualityButtons) button.setAttribute('aria-pressed', String(button.dataset.quality === graphics.quality));
+}
+showQuality(); blur.value = String(graphics.blur * 100);
+const openGraphics = () => graphicsDialog.showModal();
+el('graphics').onclick = openGraphics;
+el('pause-graphics').onclick = openGraphics;
+el('close-graphics').onclick = () => graphicsDialog.close();
+for (const button of qualityButtons) button.onclick = () => {
+  graphics.quality = button.dataset.quality as Quality;
+  showQuality(); applyGraphics(); saveGraphics(graphics);
+};
+blur.oninput = () => { graphics.blur = Number(blur.value) / 100; saveGraphics(graphics); };
 el('close-guide').onclick = () => guide.close();
 el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
 el('restart').onclick = restart;
-el('menu-return').onclick = () => { car = createCar(); snapCamera = true; setMode('menu'); };
+el('menu-return').onclick = () => { car = createCar(); tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; setMode('menu'); };
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.code !== 'Escape') return;
-  if (mode === 'menu' || guide.open) return;
+  if (mode === 'menu' || guide.open || graphicsDialog.open) return;
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) setMode(mode === 'playing' ? 'paused' : 'playing');
@@ -119,27 +206,48 @@ window.addEventListener('keydown', e => {
 
 let last = 0, accumulator = 0;
 function frame(now: number) {
-  const dt = last ? Math.min((now - last) / 1000, CONFIG.maxFrame) : 0;
+  const cpuStart = performance.now();
+  renderer.info.reset();
+  const rawDt = last ? (now - last) / 1000 : 0;
+  const dt = Math.min(rawDt, CONFIG.maxFrame);
   last = now;
-  if (mode === 'playing') {
+  if (mode === 'playing' && !inspection) {
     accumulator += dt;
     while (accumulator >= CONFIG.step) {
-      stepCar(car, keyboard.read(), CONFIG.step);
+      lastInput = keyboard.read();
+      stepCar(car, lastInput, CONFIG.step);
       accumulator -= CONFIG.step;
     }
   } else accumulator = 0;
 
-  vehicle.position.set(car.x, 0.08, car.z);
-  vehicle.rotation.y = car.yaw;
+  if (inspection) car = inspection.update(dt);
+  else if (mode === 'playing') animator.update(car, lastInput, Math.max(dt, 0.001));
+  else if (mode === 'menu') {
+    vehicle.root.position.set(car.x, 0.15, car.z);
+    vehicle.root.rotation.y = car.yaw;
+  }
+  if (mode === 'playing' && !inspection) {
+    tracks.update(car);
+    spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45);
+  }
   const velocity = speed(car);
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
   // Offset the opening view to leave room for the menu.
-  const side = mode === 'menu' ? 1.6 : 0;
+  const side = mode === 'menu' ? 1.6 : Math.max(-1.3, Math.min(1.3, (Number(lastInput.left) - Number(lastInput.right)) * speed(car) / 15));
   desired.set(car.x - fx * (8.5 + velocity * 0.08) + Math.cos(car.yaw) * side, 4.1 + velocity * 0.035, car.z - fz * (8.5 + velocity * 0.08) - Math.sin(car.yaw) * side);
   if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
   else camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
   const framing = mode === 'menu' ? Math.min(3, 2.6 * camera.aspect) : 0;
   target.set(car.x + fx * 5 + Math.cos(car.yaw) * framing, 1.05, car.z + fz * 5 - Math.sin(car.yaw) * framing);
+  if (lakeInspection) {
+    camera.position.set(0, 8, -30);
+    target.set(0, 0, 12);
+  } else if (inspection) {
+    const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
+    const rear = new URLSearchParams(location.search).has('effects') ? -4 : 4;
+    camera.position.set(car.x + 5 * c + rear * s, 2.8 + vehicle.root.position.y, car.z - 5 * s + rear * c);
+    target.set(car.x, 0.9 + vehicle.root.position.y, car.z);
+  }
   look.copy(target);
   camera.lookAt(look);
   camera.fov = 58 + Math.min(9, velocity * 0.2);
@@ -154,7 +262,10 @@ function frame(now: number) {
     el('xp').textContent = Math.floor(car.xp) + ' XP';
     el('drift-indicator').textContent = car.boosting ? 'BOOST ACTIVE' : car.drift ? 'DRIFTING' : '';
   }
-  renderer.render(scene, camera);
+  const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
+    : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
+  cinematic.render(speed(car), mode === 'playing' ? blurStrength : 0);
+  stats?.update(renderer, rawDt, performance.now() - cpuStart);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

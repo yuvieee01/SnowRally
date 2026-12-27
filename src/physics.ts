@@ -58,6 +58,9 @@ export function stepCar(car: Car, input: Actions, dt: number) {
   lateral *= Math.exp(-grip * dt);
   car.vx = nx * forward + nrx * lateral;
   car.vz = nz * forward + nrz * lateral;
+  if (!input.accelerate && !input.brake && !spendingBoost && Math.hypot(car.vx, car.vz) < 0.6) {
+    car.vx = 0; car.vz = 0;
+  }
   car.x += car.vx * dt;
   car.z += car.vz * dt;
   const angle = Math.atan2(Math.abs(lateral), Math.max(0.01, Math.abs(forward)));
