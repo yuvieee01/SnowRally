@@ -87,7 +87,7 @@ export class VehicleAnimator {
     const terrainPitch = -Math.atan2(front - rear, 2.36);
     const terrainRoll = Math.atan2(left - right, 1.92);
     const pitch = THREE.MathUtils.clamp(terrainPitch - acceleration * 0.003 + this.impact * 0.045, -0.08, 0.09);
-    const roll = THREE.MathUtils.clamp(terrainRoll + yawRate * forward * 0.002, -0.09, 0.09);
+    const roll = THREE.MathUtils.clamp(terrainRoll + car.lateralAcceleration * 0.012, -0.09, 0.09);
     this.rig.suspension.rotation.x = approach(this.rig.suspension.rotation.x, pitch, 7, dt);
     this.rig.suspension.rotation.z = approach(this.rig.suspension.rotation.z, roll, 7, dt);
     this.rig.suspension.position.y = approach(this.rig.suspension.position.y, 0.75 - this.impact * 0.035, 8, dt);

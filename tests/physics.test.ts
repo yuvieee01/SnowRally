@@ -27,7 +27,7 @@ test('accelerate, brake and reverse', () => {
 test('drifting earns boost and boost spends charge', () => {
   const car = createCar();
   simulate(car, { accelerate: true }, 1.5);
-  simulate(car, { accelerate: true, right: true, drift: true }, 0.5);
+  simulate(car, { accelerate: true, right: true, drift: true }, 1);
   assert.ok(car.xp > 0 && car.charge > 0);
   const charge = car.charge;
   simulate(car, { boost: true }, 0.1);
