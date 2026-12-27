@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
-import { Keyboard } from './input.ts';
+import { Keyboard, type KeyScheme } from './input.ts';
+import { DEFAULT_DRIVING, loadDriving, saveDriving } from './drivingSettings.ts';
 import { spawnAt } from './track.ts';
 import { createCar, stepCar, speed, type Actions } from './physics.ts';
 import { VehicleAnimator } from './vehicleAnimation.ts';
@@ -25,12 +26,13 @@ app.innerHTML = `
     <p class="intro">Find your line through the winter forest.</p>
     <button id="drive" class="primary"><span>Start driving</span><span class="arrow">↗</span></button>
     <button id="controls" class="secondary"><span class="key-icon">⌨</span> Driving controls</button>
+    <button id="driving-settings" class="secondary">Driving settings</button>
     <button id="graphics" class="secondary">Graphics settings</button>
     <div class="menu-note"><span class="status-dot"></span> PLAYABLE PROTOTYPE</div>
   </main>
   <section id="hud" class="hud hidden" aria-label="Driving information">
     <div class="hud-top"><span class="hud-chip" id="surface">SNOW</span><button id="pause" class="pause">Ⅱ &nbsp; Pause</button></div>
-    <div class="driving-hint"><kbd>W</kbd> / <kbd>S</kbd> Drive &nbsp; <kbd>A</kbd> / <kbd>D</kbd> Steer &nbsp; <kbd>Shift</kbd> Drift &nbsp; <kbd>E</kbd> Boost &nbsp; <kbd>R</kbd> Reset</div>
+    <div class="driving-hint" id="driving-hint"></div>
     <div class="instrument">
       <div class="instrument-label">VELOCITY</div>
       <div class="speed"><span id="speed">0</span><small> KM/H</small></div>
@@ -44,12 +46,26 @@ app.innerHTML = `
     <div class="dialog-head"><span class="eyebrow">DRIVING GUIDE</span><button id="close-guide" aria-label="Close controls">×</button></div>
     <h2>Controls</h2>
     <div class="control-list">
-      <div><span>Accelerate</span><kbd>W</kbd></div><div><span>Brake / reverse</span><kbd>S</kbd></div>
-      <div><span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd></span></div>
-      <div><span>Drift</span><kbd>Left Shift</kbd></div><div><span>Boost</span><kbd>E</kbd></div>
+      <div><span>Accelerate</span><span><kbd>W</kbd> / <kbd>↑</kbd></span></div><div><span>Brake / reverse</span><span><kbd>S</kbd> / <kbd>↓</kbd></span></div>
+      <div><span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></span></div>
+      <div><span>Drift</span><kbd>Either Shift</kbd></div><div><span>Boost</span><kbd>E</kbd></div>
       <div><span>Recover nearby</span><kbd>R</kbd></div><div><span>Pause</span><kbd>Esc</kbd></div>
     </div>
-    <p>Hold Left Shift while steering at speed to drift and earn boost. Press E to spend all stored boost in one burst. Ice reduces grip and braking.</p>
+    <p>Select your driving keys in Driving settings. Hold either Shift key while steering at speed to drift and earn boost. Press E to spend all stored boost in one burst. Ice reduces grip and braking.</p>
+  </dialog>
+  <dialog id="driving-dialog">
+    <div class="dialog-head"><span class="eyebrow">SINGLE PLAYER</span><button id="close-driving" aria-label="Close driving settings">×</button></div>
+    <h2>Driving settings</h2>
+    <label class="sensitivity-setting" for="sensitivity"><span>Steering sensitivity</span><output id="sensitivity-value" for="sensitivity"></output></label>
+    <input id="sensitivity" type="range" min="50" max="200" step="5">
+    <div class="range-labels"><span>Less responsive</span><span>More responsive</span></div>
+    <div class="setting"><span id="scheme-label">Keyboard controls</span>
+      <div class="quality-buttons" role="group" aria-labelledby="scheme-label">
+        <button data-scheme="wasd">WASD</button><button data-scheme="arrows">Arrow keys</button>
+      </div>
+    </div>
+    <p>Either Shift key drifts. E uses your boost and R recovers the car.</p>
+    <button id="reset-driving" class="secondary">Restore defaults</button>
   </dialog>
   <dialog id="graphics-dialog">
     <div class="dialog-head"><span class="eyebrow">DISPLAY</span><button id="close-graphics" aria-label="Close graphics settings">×</button></div>
@@ -63,12 +79,15 @@ app.innerHTML = `
     <button id="resume" class="primary">Resume driving <span>→</span></button>
     <button id="restart" class="secondary">Restart drive</button>
     <button id="menu-return" class="secondary">Return to menu</button>
+    <button id="pause-driving" class="secondary">Driving settings</button>
     <button id="pause-graphics" class="secondary">Graphics settings</button>
   </dialog>`;
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const menu = el('menu'), hud = el('hud'), guide = el<HTMLDialogElement>('dialog'), pauseDialog = el<HTMLDialogElement>('pause-dialog');
 const keyboard = new Keyboard();
+const driving = loadDriving();
+keyboard.scheme = driving.scheme;
 let mode: 'menu' | 'playing' | 'paused' = 'menu';
 let car = createCar();
 
@@ -170,7 +189,7 @@ resize();
 
 function setMode(next: typeof mode) {
   mode = next;
-  keyboard.clear();
+  keyboard.setEnabled(next === 'playing');
   lastInput = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
   menu.classList.toggle('hidden', next !== 'menu');
   hud.classList.toggle('hidden', next === 'menu');
@@ -190,6 +209,32 @@ function restart() {
 }
 el('drive').onclick = restart;
 el('controls').onclick = () => guide.showModal();
+const drivingDialog = el<HTMLDialogElement>('driving-dialog');
+const sensitivity = el<HTMLInputElement>('sensitivity');
+const schemeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-scheme]'));
+function showDrivingSettings() {
+  keyboard.scheme = driving.scheme;
+  sensitivity.value = String(Math.round(driving.sensitivity * 100));
+  el('sensitivity-value').textContent = sensitivity.value + '%';
+  for (const button of schemeButtons) button.setAttribute('aria-pressed', String(button.dataset.scheme === driving.scheme));
+  const keys = driving.scheme === 'wasd' ? ['W', 'S', 'A', 'D'] : ['↑', '↓', '←', '→'];
+  el('driving-hint').innerHTML = `<kbd>${keys[0]}</kbd> / <kbd>${keys[1]}</kbd> Drive &nbsp; <kbd>${keys[2]}</kbd> / <kbd>${keys[3]}</kbd> Steer &nbsp; <kbd>Shift</kbd> Drift &nbsp; <kbd>E</kbd> Boost &nbsp; <kbd>R</kbd> Reset`;
+}
+showDrivingSettings();
+el('driving-settings').onclick = el('pause-driving').onclick = () => drivingDialog.showModal();
+el('close-driving').onclick = () => drivingDialog.close();
+sensitivity.oninput = () => {
+  driving.sensitivity = Number(sensitivity.value) / 100;
+  showDrivingSettings(); saveDriving(driving);
+};
+for (const button of schemeButtons) button.onclick = () => {
+  driving.scheme = button.dataset.scheme as KeyScheme;
+  showDrivingSettings(); saveDriving(driving);
+};
+el('reset-driving').onclick = () => {
+  Object.assign(driving, DEFAULT_DRIVING);
+  showDrivingSettings(); saveDriving(driving);
+};
 const graphicsDialog = el<HTMLDialogElement>('graphics-dialog');
 const qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quality]')), blur = el<HTMLInputElement>('blur');
 function showQuality() {
@@ -213,7 +258,7 @@ el('menu-return').onclick = () => { car = createCar(); tracks.clear(); spray.cle
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.code !== 'Escape') return;
-  if (mode === 'menu' || guide.open || graphicsDialog.open) return;
+  if (mode === 'menu' || guide.open || graphicsDialog.open || drivingDialog.open) return;
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) setMode(mode === 'playing' ? 'paused' : 'playing');
@@ -230,7 +275,7 @@ function frame(now: number) {
     accumulator += dt;
     while (accumulator >= CONFIG.step) {
       lastInput = keyboard.read();
-      stepCar(car, lastInput, CONFIG.step);
+      stepCar(car, lastInput, CONFIG.step, driving.sensitivity);
       accumulator -= CONFIG.step;
     }
   } else accumulator = 0;

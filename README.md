@@ -21,13 +21,15 @@ Open the URL printed by Vite.
 
 | Action | Key |
 | --- | --- |
-| Accelerate | W |
-| Brake / reverse | S |
-| Steer | A / D |
-| Drift | Hold Left Shift while steering at speed |
+| Accelerate | W or ↑ |
+| Brake / reverse | S or ↓ |
+| Steer | A / D or ← / → |
+| Drift | Hold either Shift while steering at speed |
 | Boost | E |
 | Recover nearby | R |
 | Pause / resume | Esc |
+
+Choose WASD or arrow keys in **Driving settings**. Steering sensitivity is adjustable from 50% to 200%, and preferences are saved locally.
 
 Press E once to spend the entire stored boost in a burst.
 

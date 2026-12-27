@@ -80,3 +80,8 @@ dialog p{font-size:13px;color:#c0d0dc;line-height:1.5}
   .topbar{padding-top:15px}
   .footer{bottom:12px}
 }
+.sensitivity-setting{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;font-weight:700}
+#sensitivity-value{color:#ffab68;font-variant-numeric:tabular-nums}
+#sensitivity{width:100%;accent-color:#ff9c52;margin:12px 0 3px;cursor:pointer}
+.range-labels{display:flex;justify-content:space-between;gap:8px;color:#b6c7d5;font-size:10px}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd080;outline-offset:4px}

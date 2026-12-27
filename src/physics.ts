@@ -26,7 +26,7 @@ export function maxSteering(speedMps: number) {
   return CONFIG.steeringHigh + (CONFIG.steeringLow - CONFIG.steeringHigh) / (1 + (Math.abs(speedMps) / CONFIG.steeringFalloff) ** 2);
 }
 
-export function stepCar(car: Car, input: Actions, dt: number) {
+export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1) {
   if (input.reset) { recover(car); return; }
   car.impactCooldown = Math.max(0, car.impactCooldown - dt);
   const road = nearest(car.x, car.z);
@@ -38,10 +38,11 @@ export function stepCar(car: Car, input: Actions, dt: number) {
   let forward = car.vx * fx + car.vz * fz;
   let lateral = car.vx * rx + car.vz * rz;
   const command = Number(input.left) - Number(input.right);
-  const limit = maxSteering(forward) * (1 - Math.min(0.35, car.damage / 250));
+  const steeringScale = clamp(sensitivity, 0.5, 2);
+  const limit = Math.min(0.85, maxSteering(forward) * steeringScale) * (1 - Math.min(0.35, car.damage / 250));
   const target = command * limit;
   const rate = command === 0 ? CONFIG.steeringReturnRate : CONFIG.steeringRate;
-  car.steering = moveTowards(car.steering, target, rate * dt);
+  car.steering = moveTowards(car.steering, target, rate * Math.sqrt(steeringScale) * dt);
   const driftRequest = input.drift && Math.abs(forward) > 8 && (command !== 0 || Math.abs(car.slip) > 0.06);
   car.rearGripFactor += ((driftRequest ? CONFIG.driftRearGrip : 1) - car.rearGripFactor) * (1 - Math.exp(-CONFIG.driftGripRate * dt));
   // A small additive correction only after measurable sideslip develops.
