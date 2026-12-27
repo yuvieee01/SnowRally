@@ -1,7 +1,7 @@
 import { CONFIG } from './config.ts';
 
 export type Point = { x: number; z: number };
-export type Surface = 'snow' | 'ice';
+export type Surface = 'snow' | 'ice' | 'compacted' | 'deep';
 export const TAU = Math.PI * 2;
 export const SAMPLES = 360;
 
@@ -38,7 +38,14 @@ export function nearest(x: number, z: number) {
     if (dist < best) { best = dist; projected = p; progress = segment + u; }
   }
   const t = (progress % SAMPLES) / SAMPLES * TAU;
-  return { ...projected, t, distance: Math.sqrt(best), direction: tangent(t), surface: surfaceAt(t) };
+  return { ...projected, t, distance: Math.sqrt(best), direction: tangent(t), surface: distanceSurface(t, Math.sqrt(best)) };
+}
+
+export function distanceSurface(t: number, distance: number): Surface {
+  if (distance > CONFIG.roadWidth) return 'deep';
+  if (surfaceAt(t) === 'ice') return 'ice';
+  if (distance > 6 && distance < 8) return 'compacted';
+  return 'snow';
 }
 
 export function spawnAt(t: number) {

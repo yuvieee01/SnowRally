@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { Keyboard } from './input.ts';
+import { spawnAt } from './track.ts';
 import { createCar, stepCar, speed, type Actions } from './physics.ts';
 import { VehicleAnimator } from './vehicleAnimation.ts';
 import { TireTracks } from './tireTracks.ts';
@@ -103,6 +104,9 @@ const spray = new SnowSpray();
 scene.add(spray.mesh);
 addHeadlights(vehicle.root);
 const devQuery = new URLSearchParams(location.search);
+if (import.meta.env.DEV && devQuery.has('handling-debug') && devQuery.get('surface') === 'ice') {
+  Object.assign(car, spawnAt(1));
+}
 if (import.meta.env.DEV && devQuery.has('grazing')) {
   world.sun.intensity = 3.5;
   scene.environmentIntensity = 0.25;
@@ -125,6 +129,10 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('render-stat
   import('./renderStats.ts').then(({ RenderStats }) => { stats = new RenderStats(); });
 }
 let inspection: import('./vehicleInspection.ts').VehicleInspection | undefined;
+let handlingDebug: import('./handlingDebug.ts').HandlingDebug | undefined;
+if (import.meta.env.DEV && devQuery.has('handling-debug')) {
+  import('./handlingDebug.ts').then(({ HandlingDebug }) => { handlingDebug = new HandlingDebug(); });
+}
 let lastInput: Actions = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('vehicle-inspection')) {
   import('./vehicleInspection.ts').then(({ VehicleInspection }) => {
@@ -149,7 +157,7 @@ function applyGraphics() {
 applyGraphics();
 const target = new THREE.Vector3(), desired = new THREE.Vector3(), look = new THREE.Vector3();
 const lightOffset = new THREE.Vector3(-100, import.meta.env.DEV && devQuery.has('grazing') ? 15 : 65, 75);
-let snapCamera = true;
+let snapCamera = true, cameraYaw = car.yaw;
 
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -170,8 +178,15 @@ function setMode(next: typeof mode) {
   if (next === 'paused' && !pauseDialog.open) pauseDialog.showModal();
   if (next !== 'paused' && pauseDialog.open) pauseDialog.close();
 }
+function initialCar() {
+  const next = createCar();
+  if (import.meta.env.DEV && devQuery.has('handling-debug') && devQuery.get('surface') === 'ice') {
+    Object.assign(next, spawnAt(1));
+  }
+  return next;
+}
 function restart() {
-  car = createCar(); tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; setMode('playing');
+  car = initialCar(); tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; setMode('playing');
 }
 el('drive').onclick = restart;
 el('controls').onclick = () => guide.showModal();
@@ -230,15 +245,22 @@ function frame(now: number) {
     tracks.update(car);
     spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45);
   }
+  handlingDebug?.update(car, lastInput, dt);
   const velocity = speed(car);
-  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  const travelYaw = velocity > 4 ? Math.atan2(car.vx, car.vz) : car.yaw;
+  const travelDelta = Math.atan2(Math.sin(travelYaw - car.yaw), Math.cos(travelYaw - car.yaw));
+  const desiredYaw = car.yaw + (mode === 'playing' ? THREE.MathUtils.clamp(travelDelta, -0.8, 0.8) * 0.22 : 0);
+  const yawDelta = Math.atan2(Math.sin(desiredYaw - cameraYaw), Math.cos(desiredYaw - cameraYaw));
+  if (snapCamera) cameraYaw = desiredYaw;
+  else cameraYaw += yawDelta * (1 - Math.exp(-4.5 * dt));
+  const fx = Math.sin(cameraYaw), fz = Math.cos(cameraYaw);
   // Offset the opening view to leave room for the menu.
-  const side = mode === 'menu' ? 1.6 : Math.max(-1.3, Math.min(1.3, (Number(lastInput.left) - Number(lastInput.right)) * speed(car) / 15));
-  desired.set(car.x - fx * (8.5 + velocity * 0.08) + Math.cos(car.yaw) * side, 4.1 + velocity * 0.035, car.z - fz * (8.5 + velocity * 0.08) - Math.sin(car.yaw) * side);
+  const side = mode === 'menu' ? 1.6 : Math.max(-1.3, Math.min(1.3, (car.steering + car.assist) * speed(car) / 7));
+  desired.set(car.x - fx * (8.5 + velocity * 0.08) + Math.cos(cameraYaw) * side, 4.1 + velocity * 0.035, car.z - fz * (8.5 + velocity * 0.08) - Math.sin(cameraYaw) * side);
   if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
   else camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
   const framing = mode === 'menu' ? Math.min(3, 2.6 * camera.aspect) : 0;
-  target.set(car.x + fx * 5 + Math.cos(car.yaw) * framing, 1.05, car.z + fz * 5 - Math.sin(car.yaw) * framing);
+  target.set(car.x + fx * 5 + Math.cos(cameraYaw) * framing, 1.05, car.z + fz * 5 - Math.sin(cameraYaw) * framing);
   if (lakeInspection) {
     camera.position.set(0, 8, -30);
     target.set(0, 0, 12);

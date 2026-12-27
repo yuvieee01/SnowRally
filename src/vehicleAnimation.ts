@@ -40,35 +40,28 @@ export function createWheel(x: number, z: number, rubber: THREE.Material, hubMat
 export type VehicleRig = { root: THREE.Group; suspension: THREE.Group; wheels: WheelRig[] };
 const approach = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 export class VehicleAnimator {
-  private steering = 0;
   private lastForward = 0;
-  private lastYaw = 0;
   private initialized = false;
   private impact = 0;
   private lastDamage = 0;
   private rig: VehicleRig;
   constructor(rig: VehicleRig) { this.rig = rig; }
   reset() {
-    this.initialized = false; this.steering = 0; this.impact = 0; this.lastDamage = 0;
+    this.initialized = false; this.impact = 0; this.lastDamage = 0;
     for (const w of this.rig.wheels) { w.spin = 0; w.roller.rotation.x = 0; w.pivot.rotation.y = 0; }
     this.rig.suspension.rotation.set(0, 0, 0);
     this.rig.suspension.position.y = 0.75;
   }
-  update(car: Car, input: Actions, dt: number) {
+  update(car: Car, _input: Actions, dt: number) {
     const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
     const forward = car.vx * sin + car.vz * cos;
     const lateral = car.vx * cos - car.vz * sin;
-    if (!this.initialized) { this.lastForward = forward; this.lastYaw = car.yaw; this.initialized = true; }
-    const yawDelta = Math.atan2(Math.sin(car.yaw - this.lastYaw), Math.cos(car.yaw - this.lastYaw));
+    if (!this.initialized) { this.lastForward = forward; this.initialized = true; }
     const acceleration = (forward - this.lastForward) / Math.max(dt, 0.001);
-    const yawRate = yawDelta / Math.max(dt, 0.001);
+    const yawRate = car.yawRate;
     if (car.damage > this.lastDamage) this.impact = Math.min(1, (car.damage - this.lastDamage) / 20);
     this.lastDamage = car.damage;
     this.impact *= Math.exp(-7 * dt);
-    const requested = Number(input.left) - Number(input.right);
-    const slip = Math.atan2(lateral * Math.sign(forward || 1), Math.max(4, Math.abs(forward)));
-    const target = car.drift ? THREE.MathUtils.clamp(requested * 0.3 + slip * 0.9, -0.65, 0.65) : requested * 0.55;
-    this.steering = approach(this.steering, target, 12, dt);
     const heights = this.rig.wheels.map(w => {
       const x = car.x + cos * w.x + sin * w.z;
       const z = car.z - sin * w.x + cos * w.z;
@@ -79,7 +72,7 @@ export class VehicleAnimator {
     this.rig.root.rotation.y = car.yaw;
     for (let i = 0; i < this.rig.wheels.length; i++) {
       const w = this.rig.wheels[i];
-      const steer = w.front ? this.steering : 0;
+      const steer = w.front ? car.steering + car.assist : 0;
       w.pivot.rotation.y = steer;
       w.pivot.position.y = 0.46 + heights[i] - average;
       // Contact velocity at each wheel includes the vehicle's yaw rate.
@@ -99,6 +92,5 @@ export class VehicleAnimator {
     this.rig.suspension.rotation.z = approach(this.rig.suspension.rotation.z, roll, 7, dt);
     this.rig.suspension.position.y = approach(this.rig.suspension.position.y, 0.75 - this.impact * 0.035, 8, dt);
     this.lastForward = forward;
-    this.lastYaw = car.yaw;
   }
 }

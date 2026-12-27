@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createVehicle } from '../src/world.ts';
 import { VehicleAnimator } from '../src/vehicleAnimation.ts';
-import { createCar, type Actions } from '../src/physics.ts';
+import { createCar, stepCar, type Actions } from '../src/physics.ts';
 import { createSnowTextures } from '../src/snowMaterials.ts';
 import { TireTracks } from '../src/tireTracks.ts';
 
@@ -11,17 +11,19 @@ const idle: Actions = { accelerate: false, brake: false, left: false, right: fal
 test('wheel axles follow signed motion and front steering returns to neutral', () => {
   const rig = createVehicle(), animator = new VehicleAnimator(rig), car = createCar();
   car.yaw = 0; car.vz = 10;
-  animator.update(car, { ...idle, left: true }, 0.1);
+  for (let i = 0; i < 12; i++) stepCar(car, { ...idle, left: true }, 1 / 120);
+  animator.update(car, idle, 0.1);
   assert.ok(rig.wheels.every(w => w.spin > 0));
   assert.ok(rig.wheels.filter(w => w.front).every(w => w.pivot.rotation.y > 0));
   assert.ok(rig.wheels.filter(w => !w.front).every(w => w.pivot.rotation.y === 0));
   const angle = rig.wheels[1].pivot.rotation.y;
   car.vz = -10;
   const spin = rig.wheels[1].spin;
+  for (let i = 0; i < 12; i++) stepCar(car, idle, 1 / 120);
   animator.update(car, idle, 0.1);
   assert.ok(rig.wheels[1].spin < spin);
   assert.ok(rig.wheels[1].pivot.rotation.y < angle);
-  car.vz = 0;
+  car.vx = 0; car.vz = 0; car.yawRate = 0;
   const stopped = rig.wheels.map(w => w.spin);
   animator.update(car, idle, 0.1);
   assert.deepEqual(rig.wheels.map(w => w.spin), stopped);
