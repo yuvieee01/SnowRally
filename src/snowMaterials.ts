@@ -21,7 +21,7 @@ export function createSnowTextures(size = 256) {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const u = x / size, v = y / size;
     heights[y * size + x] = noise(u * 8, v * 8, 8) * 0.55
-      + noise(u * 32, v * 32, 32) * 0.3 + noise(u * 96, v * 96, 96) * 0.15;
+      + noise(u * 32, v * 32, 32) * 0.3 + noise(u * 96, v * 96, 96) * 0.15 + hash(x,y,size)*.085;
   }
   const height = (x: number, y: number) => heights[((y + size) % size) * size + (x + size) % size];
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -29,7 +29,7 @@ export function createSnowTextures(size = 256) {
     const nx = (height(x - 1, y) - height(x + 1, y)) * 3.8;
     const ny = (height(x, y - 1) - height(x, y + 1)) * 3.8;
     const inv = 1 / Math.hypot(nx, ny, 1);
-    const shade = Math.round(239 + h * 16), r = Math.round(220 + h * 35);
+    const shade = Math.min(255, Math.round(199 + h * 81)), r = Math.min(255, Math.round(173 + h * 131));
     color.set([shade, shade, shade, 255], i);
     normal.set([Math.round((nx * inv * 0.5 + 0.5) * 255), Math.round((ny * inv * 0.5 + 0.5) * 255), Math.round((inv * 0.5 + 0.5) * 255), 255], i);
     rough.set([r, r, r, 255], i);

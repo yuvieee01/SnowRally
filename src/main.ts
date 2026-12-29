@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { Keyboard, type KeyScheme } from './input.ts';
 import { DEFAULT_DRIVING, loadDriving, saveDriving } from './drivingSettings.ts';
+import { roadHeight } from './terrain.ts';
 import { spawnAt } from './track.ts';
 import { createCar, stepCar, speed, type Actions } from './physics.ts';
 import { interpolateCar } from './interpolation.ts';
@@ -115,8 +116,8 @@ const tracks = new TireTracks();
 scene.add(tracks.mesh);
 const vehicle = createVehicle();
 scene.add(vehicle.root);
-const contact = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 5.1), new THREE.MeshBasicMaterial({
-  map: contactOcclusionTexture(), transparent: true, opacity: 0.38, depthWrite: false,
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(3.94, 6.4, 5, 8), new THREE.MeshBasicMaterial({
+  map: contactOcclusionTexture(), transparent: true, opacity: .91, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -1,
 }));
 contact.rotation.x = -Math.PI / 2; contact.position.y = 0.075;
@@ -169,7 +170,7 @@ function applyGraphics() {
   renderer.setPixelRatio(ratio);
   cinematic.resize(window.innerWidth, window.innerHeight, ratio);
   world.pond.setResolution(graphics.quality === 'high' ? 512 : graphics.quality === 'medium' ? 256 : 128);
-  const shadowSize = graphics.quality === 'high' ? 1024 : graphics.quality === 'medium' ? 512 : 256;
+  const shadowSize = graphics.quality === 'high' ? 2048 : graphics.quality === 'medium' ? 1280 : 768;
   if (world.sun.shadow.mapSize.x !== shadowSize) {
     world.sun.shadow.map?.dispose(); world.sun.shadow.map = null;
     world.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -177,7 +178,7 @@ function applyGraphics() {
 }
 applyGraphics();
 const target = new THREE.Vector3(), desired = new THREE.Vector3(), look = new THREE.Vector3();
-const lightOffset = new THREE.Vector3(-100, import.meta.env.DEV && devQuery.has('grazing') ? 15 : 65, 75);
+const classic = devQuery.get('camera') === 'classic';
 let snapCamera = true, cameraYaw = car.yaw;
 
 function resize() {
@@ -286,11 +287,17 @@ function frame(now: number) {
   const visualCar = mode === 'playing' && !inspection ? interpolateCar(previousCar, car, accumulator / CONFIG.step) : car;
 
   if (inspection) car = inspection.update(dt);
-  else if (mode === 'playing') animator.update(visualCar, lastInput, Math.max(dt, 0.001));
-  else if (mode === 'menu') {
-    vehicle.root.position.set(car.x, 0.15, car.z);
-    vehicle.root.rotation.y = car.yaw;
+  else if (mode !== 'paused') animator.update(visualCar, lastInput, Math.max(dt, .001));
+  // Conform the contact patch to road undulations independently of body roll.
+  const coords = contact.geometry.attributes.position;
+  const origin = vehicle.root.position;
+  const c = Math.cos(vehicle.root.rotation.y), s = Math.sin(vehicle.root.rotation.y);
+  for (let i = 0; i < coords.count; i++) {
+    const x = coords.getX(i), z = -coords.getY(i);
+    const height = roadHeight(origin.x + c * x + s * z, origin.z - s * x + c * z);
+    coords.setZ(i, height - origin.y - contact.position.y + .018);
   }
+  coords.needsUpdate = true;
   if (mode === 'playing' && !inspection) {
     tracks.update(car);
     spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45);
@@ -299,18 +306,32 @@ function frame(now: number) {
   const velocity = speed(visualCar);
   const travelYaw = velocity > 4 ? Math.atan2(visualCar.vx, visualCar.vz) : visualCar.yaw;
   const travelDelta = Math.atan2(Math.sin(travelYaw - visualCar.yaw), Math.cos(travelYaw - visualCar.yaw));
-  const desiredYaw = visualCar.yaw + (mode === 'playing' ? THREE.MathUtils.clamp(travelDelta, -0.8, 0.8) * 0.22 : 0);
+  const desiredYaw = visualCar.yaw + (mode === 'playing' ? THREE.MathUtils.clamp(travelDelta, -0.8, 0.8) * (classic ? .22 : .57) : 0);
   const yawDelta = Math.atan2(Math.sin(desiredYaw - cameraYaw), Math.cos(desiredYaw - cameraYaw));
   if (snapCamera) cameraYaw = desiredYaw;
   else cameraYaw += yawDelta * (1 - Math.exp(-4.5 * dt));
   const fx = Math.sin(cameraYaw), fz = Math.cos(cameraYaw);
   // Offset the opening view to leave room for the menu.
   const side = mode === 'menu' ? 1.6 : Math.max(-1.3, Math.min(1.3, (visualCar.steering + visualCar.assist) * speed(visualCar) / 7));
-  desired.set(visualCar.x - fx * (8.5 + velocity * 0.08) + Math.cos(cameraYaw) * side, 4.1 + velocity * 0.035, visualCar.z - fz * (8.5 + velocity * 0.08) - Math.sin(cameraYaw) * side);
-  if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
-  else camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
-  const framing = mode === 'menu' ? Math.min(3, 2.6 * camera.aspect) : 0;
-  target.set(visualCar.x + fx * 5 + Math.cos(cameraYaw) * framing, 1.05, visualCar.z + fz * 5 - Math.sin(cameraYaw) * framing);
+  if (classic || lakeInspection || inspection) {
+    desired.set(visualCar.x - fx * (8.5 + velocity * 0.08) + Math.cos(cameraYaw) * side, 4.1 + velocity * 0.035, visualCar.z - fz * (8.5 + velocity * 0.08) - Math.sin(cameraYaw) * side);
+    if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
+    else camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
+    const framing = mode === 'menu' ? Math.min(3, 2.6 * camera.aspect) : 0;
+    target.set(visualCar.x + fx * 5 + Math.cos(cameraYaw) * framing, 1.05, visualCar.z + fz * 5 - Math.sin(cameraYaw) * framing);
+  } else {
+    snapCamera = false;
+    const { x, y, z } = vehicle.root.position;
+    const travel = Math.min(1, velocity / 38);
+    const menuView = mode === 'menu';
+    const distance = menuView ? 6.15 : 7.39 + travel * .25;
+    const lateral = menuView ? 4.85 : .18 * side;
+    // The anchor travels with the vehicle. Damping only yaw keeps the
+    // chase distance constant under acceleration and rapid recovery.
+    camera.position.set(x - fx * distance + fz * lateral, y + (menuView ? 1.86 : 2.92), z - fz * distance - fx * lateral);
+    target.set(x + fx * 3.7, y + 1.17, z + fz * 3.7);
+    if (menuView) target.set(x + fz * 1.54, y + 1.04, z - fx * 1.54);
+  }
   if (lakeInspection) {
     camera.position.set(0, 8, -30);
     target.set(0, 0, 12);
@@ -322,10 +343,11 @@ function frame(now: number) {
   }
   look.copy(target);
   camera.lookAt(look);
-  camera.fov = 58 + Math.min(9, velocity * 0.2);
+  camera.fov = classic || lakeInspection || inspection ? 58 + Math.min(9, velocity * .2)
+    : mode === 'menu' ? THREE.MathUtils.clamp(59 / camera.aspect, 39, 78) : 48 + Math.min(4, velocity * .1);
   camera.updateProjectionMatrix();
-  world.sun.position.set(car.x, 0, car.z).add(lightOffset);
-  world.sun.target.position.set(car.x, 0, car.z);
+  world.forest(camera.position.x, camera.position.z, graphics.quality);
+  world.focus(lakeInspection ? 0 : car.x + fx * 10, lakeInspection ? 0 : car.z + fz * 10);
 
   if (mode !== 'menu') {
     el('speed').textContent = String(Math.round(velocity * 3.6));
@@ -336,7 +358,7 @@ function frame(now: number) {
   }
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
     : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
-  cinematic.render(speed(car), mode === 'playing' ? blurStrength : 0);
+  cinematic.render(speed(car), mode === 'playing' ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar);
   stats?.update(renderer, rawDt, performance.now() - cpuStart);
   requestAnimationFrame(frame);
 }

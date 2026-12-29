@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 // Original high-dynamic-range equirectangular winter sky, in linear radiance.
 export function createWinterLighting(renderer: THREE.WebGLRenderer) {
@@ -36,11 +37,45 @@ export function contactOcclusionTexture() {
   const size = 64, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const r = Math.hypot((x + 0.5) / size * 2 - 1, (y + 0.5) / size * 2 - 1);
-    const alpha = Math.pow(Math.max(0, 1 - r * r), 3);
+    const alpha = 1 - THREE.MathUtils.smoothstep(r, .41, .98);
     pixels.set([36, 51, 63, Math.round(alpha * 255)], (y * size + x) * 4);
   }
   const tex = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
+}
+
+// Brightest pixel of the 1024 x 512 Passendorf Snow probe in RGBE file order.
+// Align both environment lookups and the shadow caster to this solar bearing.
+export function daylight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sun: THREE.DirectionalLight) {
+  const phi = ((614.5 / 1024) - .5) * Math.PI * 2;
+  const elevation = (.5 - 205.5 / 512) * Math.PI;
+  const bearing = Math.PI / 2 + .47;
+  const pitch = .154;
+  const direction = new THREE.Vector3(Math.cos(bearing), Math.tan(elevation), Math.sin(bearing)).normalize()
+    .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
+  const ready = new HDRLoader().loadAsync('/assets/hdri/passendorf_snow_1k.hdr').then(sky => {
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    // Keep the solar disc in the sky, but don't count it twice in diffuse lighting.
+    const probe = sky.clone();
+    const pixels = (sky.image.data as Uint16Array).slice();
+    const cap = THREE.DataUtils.toHalfFloat(5);
+    for (let i = 0; i < pixels.length; i++) pixels[i] = Math.min(pixels[i], cap);
+    probe.source = new THREE.Source({ ...sky.image, data: pixels });
+    probe.needsUpdate = true;
+    const generator = new THREE.PMREMGenerator(renderer);
+    const environment = generator.fromEquirectangular(probe);
+    generator.dispose();
+    probe.dispose();
+    if (scene.background instanceof THREE.Texture) scene.background.dispose();
+    scene.environment?.dispose();
+    scene.background = sky;
+    scene.environment = environment.texture;
+    scene.backgroundRotation.set(pitch, phi - bearing, 0, 'YXZ');
+    scene.environmentRotation.copy(scene.backgroundRotation);
+    sun.position.copy(direction).multiplyScalar(150);
+    return true;
+  }).catch(() => false);
+  return ready;
 }

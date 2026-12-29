@@ -11,33 +11,7 @@ export type WheelRig = {
   front: boolean;
   spin: number;
 };
-export function createWheel(x: number, z: number, rubber: THREE.Material, hubMaterial: THREE.Material): WheelRig {
-  const pivot = new THREE.Group(), roller = new THREE.Group();
-  pivot.name = (z > 0 ? 'front' : 'rear') + (x > 0 ? '-left' : '-right') + '-steering-pivot';
-  roller.name = 'wheel-axle';
-  pivot.position.set(x, 0.46, z);
-  pivot.add(roller);
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.28, 24), rubber);
-  tire.rotation.z = Math.PI / 2;
-  tire.castShadow = true;
-  roller.add(tire);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.295, 16), hubMaterial);
-  hub.rotation.z = Math.PI / 2;
-  roller.add(hub);
-  // Dark gaps and asymmetric spokes make rotation legible from either side.
-  for (let i = 0; i < 5; i++) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.302, 0.07, 0.32), rubber);
-    spoke.rotation.x = i * Math.PI * 2 / 5;
-    roller.add(spoke);
-  }
-  const marker = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.08, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0xffa84d, roughness: 0.7 }));
-  marker.position.set(0, 0.26, 0);
-  roller.add(marker);
-  return { pivot, roller, x, z, front: z > 0, spin: 0 };
-}
-
-export type VehicleRig = { root: THREE.Group; suspension: THREE.Group; wheels: WheelRig[] };
+export type VehicleRig = { root: THREE.Group; suspension: THREE.Group; wheels: WheelRig[]; brake: THREE.MeshStandardMaterial };
 const approach = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 export class VehicleAnimator {
   private lastForward = 0;
@@ -52,7 +26,8 @@ export class VehicleAnimator {
     this.rig.suspension.rotation.set(0, 0, 0);
     this.rig.suspension.position.y = 0.75;
   }
-  update(car: Car, _input: Actions, dt: number) {
+  update(car: Car, input: Actions, dt: number) {
+    this.rig.brake.emissiveIntensity = input.brake ? 3 : .54;
     const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
     const forward = car.vx * sin + car.vz * cos;
     const lateral = car.vx * cos - car.vz * sin;

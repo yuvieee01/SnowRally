@@ -35,13 +35,16 @@ Press E once to spend the entire stored boost in a burst.
 
 ## Current features
 
-- 3D snowy forest circuit and third-person chase camera
+- A close chase camera through snow-covered pines and banked forest bends
 - Simcade driving, drifting and earned boost
 - Different snow and ice traction
 - Boundary collisions and nearby recovery
-- Animated wheels, suspension, snow spray and tire trails
-- Winter lighting, reflective ice and configurable cinematic graphics
+- A wide-body rally hatchback with working brake lights, animated suspension and winter tires
+- Powder that fans out as you slide, fresh tire marks and reflective lake ice
+- Winter daylight, long shadows and adjustable motion blur across three graphics presets
 - Speed and boost HUD, pause and restart
+
+For evening light, add `?light=evening` to the game URL. For the wider chase view, use `?camera=classic`. Combine them with `?light=evening&camera=classic`.
 
 ## Development
 
