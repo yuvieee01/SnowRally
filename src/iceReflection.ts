@@ -10,13 +10,14 @@ export function createFrozenPond(scene: THREE.Scene) {
   ice.scale.set(38, 28, 1);
   ice.position.y = 0.065;
   const renderReflection = ice.onBeforeRender;
-  let frame = 0;
+  let frame = 0, split = false;
   ice.onBeforeRender = function (...args: Parameters<typeof ice.onBeforeRender>) {
-    if (frame++ % 3 === 0) renderReflection.apply(this, args);
+    if (split || frame++ % 3 === 0) renderReflection.apply(this, args);
   };
   scene.add(ice);
   return {
     ice,
+    setSplit(active: boolean) { split = active; frame = 0; },
     setResolution(size: number) { ice.getRenderTarget().setSize(size, size); },
   };
 }

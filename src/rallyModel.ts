@@ -7,6 +7,17 @@ type Point = [number, number, number];
 type Finish = T.MeshStandardMaterial;
 type Model = { body: T.Group; wheel: T.Group; brake: Finish };
 
+// Group clones share geometry and paint. Only the brake material changes per car.
+export function secondVehicle(source: VehicleRig) {
+  const body = source.suspension.children[0].clone() as T.Group;
+  const brake = source.brake.clone();
+  body.traverse(child => {
+    if (child instanceof T.Mesh && child.material === source.brake) child.material = brake;
+  });
+  const wheel = source.wheels.find(w => w.x > 0)!.roller.children[0] as T.Group;
+  return adaptModel({ body, wheel, brake });
+}
+
 // The art is in metres, facing +Z. Separate suspension and axle transforms
 // keep authored meshes independent of all simulation and steering state.
 export function adaptModel({ body, wheel, brake }: Model): VehicleRig {

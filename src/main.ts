@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
-import { Keyboard } from './input.ts';
+import { isGuide, isTyping } from './input.ts';
+import { Driver, neutral } from './driver.ts';
+import { secondVehicle } from './rallyModel.ts';
 import { RallyAudio, defaults, type Channel } from './audio.ts';
-import { Transmission } from './transmission.ts';
-import { hudMarkup, createHud, icon } from './hud.ts';
+import { hudMarkup, secondHud, createHud, icon } from './hud.ts';
 import { roadHeight } from './terrain.ts';
 import { spawnAt } from './track.ts';
-import { createCar, stepCar, speed, type Actions } from './physics.ts';
-import { interpolateCar } from './interpolation.ts';
+import { createCar, speed } from './physics.ts';
 import { VehicleAnimator } from './vehicleAnimation.ts';
 import { TireTracks } from './tireTracks.ts';
 import { SnowSpray, addHeadlights } from './environmentEffects.ts';
@@ -17,7 +17,6 @@ import { createWorld, createVehicle } from './world.ts';
 import './style.css';
 
 const audio = new RallyAudio();
-let transmission = new Transmission(), shift = 0;
 const channels = Object.keys(defaults) as Channel[];
 const labels = ['Master', 'Engine', 'Tyres & driving', 'Ambience', 'Interface', 'Music'];
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -38,13 +37,17 @@ app.innerHTML = `
     <div class="eyebrow"><span class="line"></span> WINTER CIRCUIT / V1</div>
     <h1>SNOW<br><span>RALLY</span></h1>
     <p class="intro">Find your line through the winter forest.</p>
-    <button id="drive" class="primary"><span>Start driving</span><span class="arrow">↗</span></button>
+    <button id="drive" class="primary"><span>Solo Drive</span><span class="arrow">↗</span></button>
+    <button id="duel" class="secondary"><span>HEAD-TO-HEAD</span><small>LOCAL • 2 PLAYERS</small></button>
     <button id="controls" class="secondary"><span class="key-icon">⌨</span> Driving controls</button>
     <button id="graphics" class="secondary">Graphics settings</button>
     <button class="secondary" id="menu-audio">Audio settings</button>
   </main>
   <section id="hud" class="hud hidden" aria-label="Driving information">
-    ${hudMarkup}
+    <div class="player-tag">P1 <span>WASD</span></div>${hudMarkup}
+  </section>
+  <section id="right-hud" class="hud hidden" aria-label="Player 2 driving information">
+    <div class="player-tag">P2 <span>ARROWS</span></div>${secondHud}
   </section>
   <dialog id="audio-dialog">
     <div class="dialog-head"><span class="eyebrow">SR / SOUND</span>${restoreButton('audio')}<button id="close-audio" aria-label="Close audio settings">×</button></div>
@@ -56,13 +59,23 @@ app.innerHTML = `
   <dialog id="dialog">
     <div class="dialog-head"><span class="eyebrow">DRIVING GUIDE</span><button id="close-guide" aria-label="Close controls">×</button></div>
     <h2>Controls</h2>
-    <div class="control-list">
+    <div class="control-list dual-controls">
+      <div><strong>Player 1</strong><strong>Player 2</strong></div>
+      <div><kbd>W A S D</kbd> Drive <kbd>Arrows</kbd></div>
+      <div><kbd>Left Shift</kbd> Toggle drift <kbd>Right Shift</kbd></div>
+      <div><kbd>E</kbd> Start / cancel boost <kbd>Enter</kbd></div>
+      <div><kbd>R</kbd> Reset <kbd>Backspace</kbd></div>
+      <div><span>Show controls</span><kbd>/ or ?</kbd></div>
+      <div><span>Pause both</span><kbd>Esc</kbd></div>
+    </div>
+    <div class="control-list solo-controls">
+      <div><span>Show controls</span><kbd>/ or ?</kbd></div>
       <div><span>Accelerate</span><span><kbd>W</kbd> / <kbd>↑</kbd></span></div><div><span>Brake / reverse</span><span><kbd>S</kbd> / <kbd>↓</kbd></span></div>
       <div><span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></span></div>
       <div><span>Toggle drift</span><kbd>Either Shift</kbd></div><div><span>Start / cancel boost</span><kbd>E</kbd></div>
       <div><span>Recover nearby</span><kbd>R</kbd></div><div><span>Master mute</span><kbd>M</kbd></div><div><span>Pause / resume</span><kbd>Esc</kbd></div>
     </div>
-    <p>Use WASD and the arrow keys together or interchangeably. Tap either Shift to arm drifting. Steer at speed, then countersteer and centre to recover, or tap Shift again to cancel. Drift to earn XP and boost. Tap E to start boost and tap again to save the remaining charge. Ice reduces grip and braking.</p>
+    <p class="solo-controls">Use WASD and the arrow keys together or interchangeably. Tap either Shift to arm drifting. Steer at speed, then countersteer and centre to recover, or tap Shift again to cancel. Drift to earn XP and boost. Tap E to start boost and tap again to save the remaining charge. Ice reduces grip and braking.</p>
   </dialog>
   <dialog id="graphics-dialog">
     <div class="dialog-head"><span class="eyebrow">DISPLAY</span>${restoreButton('graphics')}<button id="close-graphics" aria-label="Close graphics settings">×</button></div>
@@ -83,11 +96,8 @@ app.innerHTML = `
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const menu = el('menu'), hud = el('hud'), guide = el<HTMLDialogElement>('dialog'), pauseDialog = el<HTMLDialogElement>('pause-dialog');
-const SOLO_STEERING = 2; // Fixed 200% steering response.
-const keyboard = new Keyboard();
 let mode: 'menu' | 'playing' | 'paused' = 'menu';
-let car = createCar();
-let previousCar = { ...car };
+let split = false;
 
 let renderer: THREE.WebGLRenderer;
 try {
@@ -95,6 +105,7 @@ try {
 } catch {
   el('viewport').innerHTML = '<div class="error">WebGL is required to drive. Enable hardware acceleration and reload.</div>';
   el<HTMLButtonElement>('drive').disabled = true;
+  el<HTMLButtonElement>('duel').disabled = true;
   throw new Error('WebGL unavailable');
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
@@ -106,23 +117,56 @@ renderer.toneMappingExposure = 1.05;
 el('viewport').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const world = createWorld(scene, renderer);
-const graphics = loadGraphics();
-const tracks = new TireTracks();
-scene.add(tracks.mesh);
-const vehicle = createVehicle();
-scene.add(vehicle.root);
-const contact = new THREE.Mesh(new THREE.PlaneGeometry(3.94, 6.4, 5, 8), new THREE.MeshBasicMaterial({
+const soloGraphics = loadGraphics();
+let graphics = soloGraphics;
+const contactMaterial = new THREE.MeshBasicMaterial({
   map: contactOcclusionTexture(), transparent: true, opacity: .91, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -1,
-}));
-contact.rotation.x = -Math.PI / 2; contact.position.y = 0.075;
-vehicle.root.add(contact);
-const spray = new SnowSpray();
-scene.add(spray.mesh);
-addHeadlights(vehicle.root);
+});
+
+function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(3.94, 6.4, 5, 8), contactMaterial);
+  contact.rotation.x = -Math.PI / 2;
+  contact.position.y = .075;
+  vehicle.root.add(contact);
+  const headlights = addHeadlights(vehicle.root);
+  const tracks = new TireTracks(), spray = new SnowSpray();
+  scene.add(vehicle.root, tracks.mesh, spray.mesh);
+  const camera = new THREE.PerspectiveCamera(58, 1, .15, 1800);
+  const driver = new Driver();
+  return {
+    vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
+    animator: new VehicleAnimator(vehicle), cluster: createHud(prefix),
+    cinematic: new CinematicRenderer(renderer, scene, camera),
+    snapCamera: true, cameraYaw: 0,
+  };
+}
+type View = ReturnType<typeof makeView>;
+const first = makeView(createVehicle());
+const views = [first];
+const { vehicle, tracks, spray } = first;
+const soloHint = el('driving-hint').innerHTML;
+const rightHud = el('right-hud');
+
+function removeSecond() {
+  const second = views.pop()!;
+  second.driver.keyboard.dispose();
+  second.cinematic.dispose();
+  scene.remove(second.vehicle.root, second.tracks.mesh, second.spray.mesh);
+  second.contact.geometry.dispose();
+  second.vehicle.brake.dispose();
+  second.headlights.dispose();
+  second.spray.mesh.geometry.dispose();
+  (second.spray.mesh.material as THREE.Material).dispose();
+  second.tracks.mesh.geometry.dispose();
+  const material = second.tracks.mesh.material as THREE.MeshStandardMaterial;
+  material.map?.dispose();
+  material.normalMap?.dispose();
+  material.dispose();
+}
 const devQuery = new URLSearchParams(location.search);
 if (import.meta.env.DEV && devQuery.has('handling-debug') && devQuery.get('surface') === 'ice') {
-  Object.assign(car, spawnAt(1));
+  Object.assign(first.driver.car, spawnAt(1));
 }
 if (import.meta.env.DEV && devQuery.has('grazing')) {
   world.sun.intensity = 3.5;
@@ -138,7 +182,6 @@ if (import.meta.env.DEV && devQuery.has('night')) {
     if (object instanceof THREE.HemisphereLight) object.intensity = 0.2;
   });
 }
-const animator = new VehicleAnimator(vehicle);
 const lakeInspection = import.meta.env.DEV && new URLSearchParams(location.search).has('lake-inspection');
 if (lakeInspection) document.body.classList.add('lake-inspection');
 let stats: import('./renderStats.ts').RenderStats | undefined;
@@ -150,20 +193,22 @@ let handlingDebug: import('./handlingDebug.ts').HandlingDebug | undefined;
 if (import.meta.env.DEV && devQuery.has('handling-debug')) {
   import('./handlingDebug.ts').then(({ HandlingDebug }) => { handlingDebug = new HandlingDebug(); });
 }
-let lastInput: Actions = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('vehicle-inspection')) {
   import('./vehicleInspection.ts').then(({ VehicleInspection }) => {
     inspection = new VehicleInspection(vehicle, tracks, spray);
     setMode('playing');
   });
 }
-const camera = new THREE.PerspectiveCamera(58, 1, 0.15, 1800);
-const cinematic = new CinematicRenderer(renderer, scene, camera);
 renderer.info.autoReset = false;
 function applyGraphics() {
   const ratio = Math.min(window.devicePixelRatio, graphics.quality === 'high' ? 1.6 : graphics.quality === 'medium' ? 1.2 : 1);
   renderer.setPixelRatio(ratio);
-  cinematic.resize(window.innerWidth, window.innerHeight, ratio);
+  const width = window.innerWidth / views.length;
+  for (const { camera, cinematic } of views) {
+    camera.aspect = width / window.innerHeight;
+    camera.updateProjectionMatrix();
+    cinematic.resize(width, window.innerHeight, ratio);
+  }
   world.pond.setResolution(graphics.quality === 'high' ? 512 : graphics.quality === 'medium' ? 256 : 128);
   const shadowSize = graphics.quality === 'high' ? 2048 : graphics.quality === 'medium' ? 1280 : 768;
   if (world.sun.shadow.mapSize.x !== shadowSize) {
@@ -174,20 +219,16 @@ function applyGraphics() {
 applyGraphics();
 const target = new THREE.Vector3(), desired = new THREE.Vector3(), look = new THREE.Vector3();
 const classic = devQuery.get('camera') === 'classic';
-let snapCamera = true, cameraYaw = car.yaw;
-
 function resize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   applyGraphics();
 }
 window.addEventListener('resize', resize);
 resize();
 
-const cluster = createHud();
+
 const audioDialog = el<HTMLDialogElement>('audio-dialog');
-// Unlock on the first menu interaction, including Start driving itself.
+// Unlock on the first menu interaction, including Solo Drive itself.
 function unlockMenuAudio() {
   if (mode === 'menu') audio.startMenu();
 }
@@ -197,23 +238,28 @@ document.addEventListener('click', e => {
   unlockMenuAudio();
   if ((e.target as Element).closest('button')) audio.click();
 }, true);
-function resetFeedback() {
-  keyboard.drift.reset();
-  transmission = new Transmission();
-  shift = 0;
-  audio.reset();
-  cluster.reset(car.xp);
+function resetView(view: View) {
+  view.tracks.clear();
+  view.spray.clear();
+  view.animator.reset();
+  view.snapCamera = true;
+  view.cluster.reset(view.driver.car.xp);
+  if (view === first) audio.reset();
 }
 function setMode(next: typeof mode) {
   mode = next;
   syncAudio();
-  keyboard.setEnabled(next === 'playing');
-  for (const animation of el('driving-hint').getAnimations()) {
-    if (next === 'paused') animation.pause();
-    else if (next === 'playing') animation.play();
-    else animation.cancel();
+  for (const view of views) {
+    view.driver.keyboard.setEnabled(next === 'playing');
+    view.driver.input = neutral;
   }
-  lastInput = { accelerate: false, brake: false, left: false, right: false, drift: false, boost: false, reset: false };
+  document.querySelectorAll('.driving-hint').forEach(hint => {
+    for (const animation of hint.getAnimations()) {
+      if (next === 'paused') animation.pause();
+      else if (next === 'playing') animation.play();
+      else animation.cancel();
+    }
+  });
   menu.classList.toggle('hidden', next !== 'menu');
   hud.classList.toggle('hidden', next === 'menu');
   document.body.classList.toggle('driving', next !== 'menu');
@@ -227,10 +273,36 @@ function initialCar() {
   }
   return next;
 }
+function configureSplit(active: boolean) {
+  if (split === active) return;
+  split = active;
+  if (active) views.push(makeView(secondVehicle(vehicle), 'p2-'));
+  else removeSecond();
+  world.pond.setSplit(active);
+  graphics = active ? { ...soloGraphics } : soloGraphics;
+  document.body.classList.toggle('split', active);
+  rightHud.classList.toggle('hidden', !active);
+  el('driving-hint').innerHTML = active
+    ? '<kbd>WASD</kbd> Drive · <kbd>L Shift</kbd> Drift · <kbd>E</kbd> Boost · <kbd>R</kbd> Reset' : soloHint;
+  el('p2-driving-hint').innerHTML =
+    '<kbd>↑ ← ↓ →</kbd> Drive · <kbd>R Shift</kbd> Drift · <kbd>Enter</kbd> Boost · <kbd>Backspace</kbd> Reset';
+  showQuality();
+  resize();
+}
 function restart() {
-  car = initialCar(); previousCar = { ...car }; tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; resetFeedback(); setMode('playing');
+  for (const view of views) {
+    view.driver.start(!split ? 'solo' : view === first ? 'wasd' : 'arrows', initialCar());
+    resetView(view);
+  }
+  setMode('playing');
 }
 el('drive').onclick = restart;
+el('duel').onclick = () => { configureSplit(true); restart(); };
+window.addEventListener('keydown', e => {
+  if (mode !== 'playing' || !isGuide(e) || isTyping(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+  e.preventDefault();
+  if (!e.repeat) for (const view of views) view.cluster.showGuide();
+});
 el('controls').onclick = el('pause-controls').onclick = () => guide.showModal();
 for (const key of channels) {
   const slider = el<HTMLInputElement>('mix-'+key);
@@ -268,7 +340,7 @@ el('menu-audio').onclick = el('pause-audio').onclick = el('audio').onclick = () 
 };
 el('close-audio').onclick = () => audioDialog.close();
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute();
+  if (!isTyping(e) && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute();
 });
 const graphicsDialog = el<HTMLDialogElement>('graphics-dialog');
 const qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quality]')), blur = el<HTMLInputElement>('blur');
@@ -279,7 +351,7 @@ function showQuality() {
 showQuality();
 el('restore-graphics').onclick = () => {
   Object.assign(graphics, graphicsDefaults);
-  showQuality(); applyGraphics(); saveGraphics(graphics);
+  showQuality(); applyGraphics(); if (!split) saveGraphics(graphics);
 };
 const openGraphics = () => graphicsDialog.showModal();
 el('graphics').onclick = openGraphics;
@@ -287,14 +359,19 @@ el('pause-graphics').onclick = openGraphics;
 el('close-graphics').onclick = () => graphicsDialog.close();
 for (const button of qualityButtons) button.onclick = () => {
   graphics.quality = button.dataset.quality as Quality;
-  showQuality(); applyGraphics(); saveGraphics(graphics);
+  showQuality(); applyGraphics(); if (!split) saveGraphics(graphics);
 };
-blur.oninput = () => { graphics.blur = Number(blur.value) / 100; saveGraphics(graphics); };
+blur.oninput = () => { graphics.blur = Number(blur.value) / 100; if (!split) saveGraphics(graphics); };
 el('close-guide').onclick = () => guide.close();
 el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
 el('restart').onclick = restart;
-el('menu-return').onclick = () => { car = createCar(); previousCar = { ...car }; tracks.clear(); spray.clear(); animator.reset(); snapCamera = true; resetFeedback(); setMode('menu'); };
+el('menu-return').onclick = () => {
+  setMode('menu');
+  configureSplit(false);
+  first.driver.start('solo');
+  resetView(first);
+};
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.code !== 'Escape') return;
@@ -313,7 +390,11 @@ function onFocusChange() {
   if (document.hidden || !document.hasFocus()) pauseWhenAway();
   syncAudio();
 }
-window.addEventListener('blur', onFocusChange);
+window.addEventListener('blur', () => {
+  // Some browsers still report focus while dispatching blur.
+  pauseWhenAway();
+  audio.setMode(mode, false);
+});
 window.addEventListener('focus', onFocusChange);
 document.addEventListener('visibilitychange', onFocusChange);
 
@@ -327,21 +408,37 @@ function frame(now: number) {
   if (mode === 'playing' && !inspection) {
     accumulator += dt;
     while (accumulator >= CONFIG.step) {
-      lastInput = keyboard.read(car, CONFIG.step);
-      previousCar = { ...car };
-      stepCar(car, lastInput, CONFIG.step, SOLO_STEERING);
-      if (lastInput.reset || (previousCar.damage > car.damage && !car.damage)) {
-        resetFeedback(); tracks.clear(); spray.clear(); animator.reset();
-      }
-      shift = transmission.update(car, lastInput, CONFIG.step) || shift;
-      if (Math.hypot(car.x - previousCar.x, car.z - previousCar.z) > 2) previousCar = { ...car };
+      for (const view of views) if (view.driver.tick()) resetView(view);
       accumulator -= CONFIG.step;
     }
-  } else { accumulator = 0; previousCar = { ...car }; }
-  const visualCar = mode === 'playing' && !inspection ? interpolateCar(previousCar, car, accumulator / CONFIG.step) : car;
+  } else accumulator = 0;
 
-  if (inspection) car = inspection.update(dt);
-  else if (mode !== 'paused') animator.update(visualCar, lastInput, Math.max(dt, .001));
+  // Update both cars before either camera can see them.
+  for (const view of views) updateVehicle(view, dt);
+  const width = window.innerWidth / views.length;
+  if (split) renderer.setScissorTest(true);
+  // Offscreen composer passes own their whole targets. Scissor the final canvas pass.
+  for (const [index, view] of views.entries()) {
+    if (split) {
+      renderer.setViewport(index * width, 0, width, window.innerHeight);
+      renderer.setScissor(index * width, 0, width, window.innerHeight);
+    }
+    renderView(view, dt);
+  }
+  if (split) {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  }
+  stats?.update(renderer, rawDt, performance.now() - cpuStart);
+  requestAnimationFrame(frame);
+}
+
+function updateVehicle(view: View, dt: number) {
+  const { driver, vehicle, animator, contact, tracks, spray } = view;
+  if (inspection) driver.car = inspection.update(dt);
+  const { car, input: lastInput, box: transmission } = driver;
+  const visualCar = view.visualCar = mode === 'playing' && !inspection ? driver.pose(accumulator / CONFIG.step) : car;
+  if (!inspection && mode !== 'paused') animator.update(visualCar, lastInput, Math.max(dt, .001));
   // Conform the contact patch to road undulations independently of body roll.
   const coords = contact.geometry.attributes.position;
   const origin = vehicle.root.position;
@@ -362,7 +459,13 @@ function frame(now: number) {
     transmission.update(car, lastInput, dt);
     audio.update(car, lastInput, transmission, 0);
   }
-  handlingDebug?.update(car, lastInput, dt);
+  if (view === first) handlingDebug?.update(car, lastInput, dt);
+}
+
+function renderView(view: View, dt: number) {
+  const { driver, vehicle, visualCar, camera, cinematic, cluster } = view;
+  const { car, keyboard, box: transmission, input: lastInput } = driver;
+  let { snapCamera, cameraYaw } = view;
   const velocity = speed(visualCar);
   const travelYaw = velocity > 4 ? Math.atan2(visualCar.vx, visualCar.vz) : visualCar.yaw;
   const travelDelta = Math.atan2(Math.sin(travelYaw - visualCar.yaw), Math.cos(travelYaw - visualCar.yaw));
@@ -405,19 +508,21 @@ function frame(now: number) {
   camera.lookAt(look);
   camera.fov = classic || lakeInspection || inspection ? 58 + Math.min(9, velocity * .2)
     : mode === 'menu' ? THREE.MathUtils.clamp(59 / camera.aspect, 39, 78) : 48 + Math.min(4, velocity * .1);
+  // Preserve room for the instruments on narrow half-width views.
+  if (split) camera.fov += THREE.MathUtils.clamp(10 / camera.aspect, 6, 17);
   camera.updateProjectionMatrix();
+  view.snapCamera = snapCamera;
+  view.cameraYaw = cameraYaw;
   world.forest(camera.position.x, camera.position.z, graphics.quality);
   world.focus(lakeInspection ? 0 : car.x + fx * 10, lakeInspection ? 0 : car.z + fz * 10);
 
   if (mode !== 'menu') {
     cluster.update(car, velocity, transmission, keyboard.drift.enabled, mode === 'playing' ? dt : 0);
-    if (mode === 'playing') audio.update(car, lastInput, transmission, shift);
-    shift = 0;
+    if (mode === 'playing' && view === first) audio.update(car, lastInput, transmission, driver.shift);
+    driver.shift = 0;
   }
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
     : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
   cinematic.render(speed(car), mode === 'playing' ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar);
-  stats?.update(renderer, rawDt, performance.now() - cpuStart);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -158,12 +158,13 @@ export function addHeadlights(root: THREE.Group) {
         gl_FragColor = vec4(1.0, 0.78, 0.48, edge * fade * 0.026); }`,
   });
   const beams = new THREE.Group();
+  const beamGeometry = new THREE.CylinderGeometry(1.9, 0.06, 12, 20, 1, true);
   for (const x of [-0.62, 0.62]) {
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 0.06, 12, 20, 1, true), beamMat);
+    const beam = new THREE.Mesh(beamGeometry, beamMat);
     beam.rotation.x = Math.PI / 2 + 0.055;
     beam.position.set(x, 0.56, 8.24);
     beams.add(beam);
   }
   root.add(beams);
-  return { light, beams };
+  return { light, beams, dispose() { beamGeometry.dispose(); beamMat.dispose(); light.dispose(); } };
 }

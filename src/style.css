@@ -37,23 +37,23 @@ h1 span{color:#ff9c52}
 
 .driving .topbar{padding:0;inset:3vh auto auto 2.5vw}
 .driving .location{display:none}
-.driving .brand,.hud-buttons button,.hud-status,.driving-hint,#drift-indicator,#xp{background:#0c1622dc;border-radius:5px;color:white}
+.driving .brand,.hud-buttons button,.hud-status,.driving-hint,:is(#drift-indicator,#p2-drift-indicator),:is(#xp,#p2-xp){background:#0c1622dc;border-radius:5px;color:white}
 .driving .brand{padding:9px 14px;font-size:14px}
 .driving .brand-icon{width:34px;height:34px;font-size:17px}
 .driving .brand small{letter-spacing:.15em;font-size:9px}
 .hud-buttons{position:absolute;right:2.5%;top:3vh;display:flex;gap:8px;pointer-events:auto}
 .hud-buttons button{border:1px solid #fff3;width:43px;height:43px;display:grid;place-items:center;border-radius:50%}
 .hud-buttons button:hover,.hud-buttons .muted{background:#ff9c52;color:#121e2a}
-.hud-status,#damage{display:flex;gap:9px;align-items:center}
+.hud-status,:is(#damage,#p2-damage){display:flex;gap:9px;align-items:center}
 .hud-status{position:absolute;bottom:4%;left:2.5%;padding:10px 15px;font-size:12px;font-weight:750;letter-spacing:.1em}
 .hud-status>svg{color:#ffab65}
-#damage{padding-left:14px;margin-left:5px;border-left:1px solid #fff5}
+:is(#damage,#p2-damage){padding-left:14px;margin-left:5px;border-left:1px solid #fff5}
 .instrument{position:absolute;right:2%;bottom:2%;width:clamp(200px,min(22vw,33vh),345px);text-align:center;font-variant-numeric:tabular-nums}
 .instrument svg{display:block;width:100%;text-anchor:middle;fill:white;font-weight:800}
-#speed{font-weight:900;transform:skewX(-6deg) translateX(13px)}
-#drift-indicator,#xp{position:absolute;bottom:101%;left:50%;padding:7px 13px;letter-spacing:.11em;white-space:nowrap;font-weight:800;font-size:12px;opacity:0;transform:translate(-50%,7px);transition:opacity .18s,transform .18s}
-#xp{bottom:calc(101% + 35px);color:#ffab65}
-#drift-indicator.visible,#xp.visible{opacity:1;transform:translate(-50%,0)}
+:is(#speed,#p2-speed){font-weight:900;transform:skewX(-6deg) translateX(13px)}
+:is(#drift-indicator,#p2-drift-indicator),:is(#xp,#p2-xp){position:absolute;bottom:101%;left:50%;padding:7px 13px;letter-spacing:.11em;white-space:nowrap;font-weight:800;font-size:12px;opacity:0;transform:translate(-50%,7px);transition:opacity .18s,transform .18s}
+:is(#xp,#p2-xp){bottom:calc(101% + 35px);color:#ffab65}
+:is(#drift-indicator,#p2-drift-indicator).visible,:is(#xp,#p2-xp).visible{opacity:1;transform:translate(-50%,0)}
 .firing{animation:surge .36s infinite alternate}
 @keyframes surge{to{stroke:white}}
 .driving-hint{position:absolute;left:50%;transform:translateX(-50%);top:3.5%;opacity:0;padding:9px 13px;font-size:12px;font-weight:600;text-align:center;width:max-content;max-width:49vw;line-height:1.25}
@@ -103,3 +103,24 @@ dialog p{font-size:13px;color:#c0d0dc;line-height:1.5}
   .footer{bottom:12px}
 }
 button:focus-visible,input:focus-visible{outline:3px solid #ffd080;outline-offset:4px}
+
+#duel{justify-content:space-between;border-color:#ffad708c;background:#122030db;padding:15px 18px;letter-spacing:.06em}
+#duel small{color:#ffb77d;letter-spacing:.13em;font-size:10px}
+#duel:hover{background:#30475a}
+@media(max-height:850px){
+  .menu{transform:translateY(-45%)}
+  .menu h1{font-size:min(10.5vw,13vh);margin:15px 0}
+  .menu .intro{margin:0 0 16px;max-width:100%;font-size:15px}
+  .menu .secondary{margin-top:7px;padding:10px 14px}
+}
+.player-tag,.dual-controls,.split .solo-controls,.split .topbar{display:none}
+.split .dual-controls{display:block}
+.split .hud{width:50%;right:auto;--accent:#ff9c52}
+.split #right-hud{left:50%;--accent:#60e1eb;box-shadow:-2px 0 #0c1622ed,1px 0 #ffffff52 inset}
+.split .player-tag{display:flex;align-items:center;gap:10px;position:absolute;top:2.6%;left:3%;border-left:3px solid var(--accent);padding:8px 14px 8px 10px;background:#0c1622df;color:var(--accent);font-size:18px;font-weight:950;font-style:italic;border-radius:3px}
+.player-tag span{font:750 10px system-ui;letter-spacing:.14em;color:white}
+.split .hud-buttons{position:fixed;right:1.5vw;top:2.6vh}
+.split .instrument{width:clamp(140px,min(12.5vw,23vh),276px);bottom:1%;right:1%}
+.split .hud-status{left:3%;bottom:3%;font-size:10px;padding:7px 10px}
+.split .driving-hint{top:11%;max-width:46vw;font-size:11px;border-bottom:2px solid var(--accent)}
+.split :is(#drift-indicator,#p2-drift-indicator,#xp,#p2-xp){font-size:10px;padding:6px 9px}

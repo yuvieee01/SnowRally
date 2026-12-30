@@ -13,12 +13,10 @@ test('each keyboard layout maps drive and steering keys', () => {
   assert.ok(actionsForKeys(new Set(['ArrowDown', 'ArrowLeft']), 'arrows', false).brake);
   assert.equal(actionsForKeys(new Set(['KeyW']), 'arrows', false).accelerate, false);
 });
-test('either Shift drifts in both layouts and E and R remain available', () => {
-  for (const scheme of ['wasd', 'arrows'] as const) {
-    for (const shift of ['ShiftLeft', 'ShiftRight']) {
-      const actions = actionsForKeys(new Set([shift, 'KeyE']), scheme, true);
-      assert.ok(actions.drift && actions.boost && actions.reset);
-    }
+test('solo accepts either Shift, E and both steering layouts together', () => {
+  for (const shift of ['ShiftLeft', 'ShiftRight']) {
+    const a = actionsForKeys(new Set([shift, 'KeyE', 'KeyW', 'ArrowLeft']), 'solo', true);
+    assert.ok(a.drift && a.boost && a.reset && a.accelerate && a.left);
   }
 });
 test('sensitivity changes actual steering response and is bounded', () => {

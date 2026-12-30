@@ -100,6 +100,10 @@ export class CinematicRenderer {
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
   }
+  dispose() {
+    for (const pass of this.composer.passes) pass.dispose();
+    this.composer.dispose();
+  }
   resize(width: number, height: number, pixelRatio: number) {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);

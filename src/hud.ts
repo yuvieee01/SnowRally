@@ -50,20 +50,27 @@ export const hudMarkup = `
   </svg>
 </div>`;
 
-export function createHud() {
-  const get = (id: string) => document.getElementById(id)!;
+export const secondHud = hudMarkup.slice(hudMarkup.indexOf('<div class="hud-status">'))
+  .replaceAll('id="', 'id="p2-').replace('url(#segments)', 'url(#p2-segments)');
+
+export function createHud(prefix = '') {
+  const get = (id: string) => document.getElementById(prefix + id)!;
   const rpm = get('rpm'), gear = get('gear'), charge = get('charge'), lights = Array.from(get('lights').children);
   const xp = get('xp'), drift = get('drift-indicator');
   let lastXP = 0, chain = 0, timer = 0;
+  function showGuide() {
+    const hint = get('driving-hint');
+    hint.getAnimations().forEach(animation => animation.cancel());
+    hint.animate([{opacity:1},{opacity:1,offset:.8},{opacity:0}], 5200);
+  }
   return {
+    showGuide,
     reset(score: number) {
       timer = chain = 0; lastXP = Math.floor(score);
       xp.textContent = '';
       xp.classList.remove('visible');
       drift.classList.remove('visible');
-      const hint = get('driving-hint');
-      hint.getAnimations().forEach(animation => animation.cancel());
-      hint.animate([{opacity:1},{opacity:1,offset:.8},{opacity:0}], 5200);
+      showGuide();
     },
     update(car: Car, speed: number, box: Transmission, armed: boolean, dt: number) {
       get('speed').textContent = String(Math.round(speed*3.6));

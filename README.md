@@ -17,7 +17,20 @@ npm run dev
 
 Open the URL printed by Vite.
 
-## Controls
+## Head-to-Head
+
+Choose **Head-to-Head** to share one keyboard and drive side by side on the winter circuit. Each player gets a chase camera, instruments and a separate boost reserve. This is free driving. Cars can pass through each other.
+
+| Action | Left · P1 | Right · P2 |
+| --- | --- | --- |
+| Drive | WASD | Arrow keys |
+| Toggle drift | Left Shift | Right Shift |
+| Start or cancel boost | E | Enter |
+| Recover nearby | R | Backspace |
+
+Press **/** or **?** to show the controls again. **Esc** pauses both views.
+
+## Solo controls
 
 | Action | Key |
 | --- | --- |
