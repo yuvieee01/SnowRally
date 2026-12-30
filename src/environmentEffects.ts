@@ -54,6 +54,25 @@ export class SnowSpray {
     });
   }
   private exhaust = 0;
+  // Paired condensation puffs from the parked car's tailpipes, in model metres.
+  idle(root: THREE.Group, dt: number) {
+    this.exhaust += dt * 15;
+    while (this.exhaust >= 1) {
+      this.exhaust--;
+      for (const side of [-1, 1]) {
+        const p = this.particles[this.cursor++ % CAPACITY];
+        p.layer = 5;
+        p.ice = false;
+        p.position.set(side * .69, .26, -2.33).applyQuaternion(root.quaternion).add(root.position);
+        p.ground = root.position.y;
+        p.velocity.set(.1 + this.random() * .18, .14 + this.random() * .15, -1.5 - this.random() * .65)
+          .applyQuaternion(root.quaternion);
+        p.life = p.maxLife = 1.15 + this.random() * .55;
+        p.size = .32 + this.random() * .21;
+      }
+    }
+    this.advance(dt);
+  }
   update(car: Car, input: Actions, dt: number, density: number) {
     const v = speed(car), c = Math.cos(car.yaw), s = Math.sin(car.yaw);
     const forward = car.vx * s + car.vz * c;
@@ -88,25 +107,29 @@ export class SnowSpray {
       p.size = (gas ? .38 : p.layer === 2 ? 2.24 : cloud ? 1.53 : p.layer === 3 ? .012 : .034) * (.6 + this.random() * .88);
       p.ice = car.surface === 'ice';
     }
+    this.advance(dt);
+  }
+  private advance(dt: number) {
     let active = 0;
     for (const p of this.particles) {
       if (p.life <= 0) continue;
       p.life -= dt;
       if (p.life <= 0) continue;
       const age = 1 - p.life / p.maxLife;
-      const soft = p.layer === 1 || p.layer === 2 || p.layer === 4;
+      const warm = p.layer === 5;
+      const soft = p.layer === 1 || p.layer === 2 || p.layer === 4 || warm;
       if (soft) {
-        p.velocity.y *= Math.exp(-2.4 * dt);
+        if (!warm) p.velocity.y *= Math.exp(-2.4 * dt);
         p.velocity.x += Math.sin(p.position.z + age * 7) * dt;
       }
-      p.velocity.y -= (soft ? .62 : 9.81) * dt;
+      p.velocity.y += (warm ? .28 : soft ? -.62 : -9.81) * dt;
       p.velocity.x *= Math.exp(-1.8 * dt); p.velocity.z *= Math.exp(-1.8 * dt);
       p.position.addScaledVector(p.velocity, dt);
       if (p.position.y < p.ground) { p.life = 0; continue; }
       p.position.toArray(this.positions, active * 3);
       this.sizes[active] = p.size * (soft ? .48 + age * 2.84 : 1 - age * .75);
       this.opacity[active] = (soft ? (p.layer === 2 ? .125 : .24) * (1 - age) ** 1.6 : .9 * (1 - age));
-      const light = p.layer === 3 ? 1.54 : p.ice ? .53 : .77;
+      const light = warm ? 1.55 : p.layer === 3 ? 1.54 : p.ice ? .53 : .77;
       this.colors[active * 3] = light * .91;
       this.colors[active * 3 + 1] = light * .95;
       this.colors[active * 3 + 2] = light;

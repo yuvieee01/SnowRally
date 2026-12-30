@@ -55,3 +55,20 @@ test('spray stays within its pool, clears on restart and reads a frozen car stat
   spray.clear();
   assert.equal(geo.drawRange.count, 0);
 });
+
+test('menu exhaust rises from both tailpipes and clears when driving starts', () => {
+  const spray = new SnowSpray();
+  const { root } = createVehicle();
+  root.position.set(150, 0, 0);
+  spray.idle(root, 1 / 15);
+  const geometry = spray.mesh.geometry;
+  assert.equal(geometry.drawRange.count, 2);
+  const points = geometry.getAttribute('position');
+  assert.ok(points.getX(0) < 150 && points.getX(1) > 150);
+  assert.ok(points.getZ(0) < -2.32 && points.getY(0) > .26);
+  const initialHeight = points.getY(0);
+  for (let i = 0; i < 30; i++) spray.idle(root, 1 / 60);
+  assert.ok(points.getY(0) > initialHeight);
+  spray.clear();
+  assert.equal(geometry.drawRange.count, 0);
+});

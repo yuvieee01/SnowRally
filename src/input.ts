@@ -1,32 +1,80 @@
-import type { Actions } from './physics.ts';
+import type { Car, Actions } from './physics.ts';
 
-export type KeyScheme = 'wasd' | 'arrows';
+export type KeyScheme = 'solo' | 'wasd' | 'arrows';
 const codes = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyR']);
 
 export function actionsForKeys(keys: ReadonlySet<string>, scheme: KeyScheme, reset: boolean): Actions {
-  const arrows = scheme === 'arrows';
+  const pressed = (letter: string, arrow: string) =>
+    (scheme !== 'arrows' && keys.has(letter)) || (scheme !== 'wasd' && keys.has(arrow));
   return {
-    accelerate: keys.has(arrows ? 'ArrowUp' : 'KeyW'),
-    brake: keys.has(arrows ? 'ArrowDown' : 'KeyS'),
-    left: keys.has(arrows ? 'ArrowLeft' : 'KeyA'),
-    right: keys.has(arrows ? 'ArrowRight' : 'KeyD'),
+    accelerate: pressed('KeyW', 'ArrowUp'),
+    brake: pressed('KeyS', 'ArrowDown'),
+    left: pressed('KeyA', 'ArrowLeft'),
+    right: pressed('KeyD', 'ArrowRight'),
     drift: keys.has('ShiftLeft') || keys.has('ShiftRight'),
     boost: keys.has('KeyE'), reset,
   };
 }
 
+// Steering and slip in radians, yaw rate in rad/s, dwell in simulation seconds.
+const recovery = { steering: Math.PI / 60, slip: .075, yawRate: .19, dwell: .3 };
+
+export class DriftToggle {
+  phase: 'off' | 'armed' | 'drifting' | 'recovering' = 'off';
+  private stable = 0;
+  private corrected = false;
+  get enabled() { return this.phase !== 'off'; }
+  reset() { this.phase = 'off'; this.stable = 0; this.corrected = false; }
+  toggle() {
+    if (this.enabled) this.reset();
+    else this.phase = 'armed';
+  }
+  request(car: Car, input: Actions, dt: number) {
+    if (!this.enabled) return false;
+    if (car.drift) this.phase = 'drifting';
+    if (this.phase === 'armed') return true;
+    if (Math.hypot(car.vx, car.vz) < .5) { this.reset(); return false; }
+    const steer = Number(input.left) - Number(input.right);
+    if (steer) {
+      this.corrected = steer * car.driftSide < 0;
+      this.stable = 0;
+      this.phase = 'drifting';
+      return true;
+    }
+    // A latched slide targets nonzero slip. Let the existing exit forces
+    // work after correction, retaining the latch for a linked turn.
+    if (this.corrected || !car.driftSide) this.phase = 'recovering';
+    if (this.phase !== 'recovering') return true;
+    const settled = Math.abs(car.steering + car.assist) < recovery.steering &&
+      Math.abs(car.slip) < recovery.slip && Math.abs(car.yawRate) < recovery.yawRate;
+    this.stable = settled ? this.stable + dt : 0;
+    if (this.stable >= recovery.dwell) this.reset();
+    return false;
+  }
+}
+
 export class Keyboard {
-  scheme: KeyScheme = 'wasd';
+  readonly drift = new DriftToggle();
+  private bursts = 0;
+  scheme: KeyScheme = 'solo';
   private enabled = false;
   private keys = new Set<string>();
   private resetPressed = false;
   private down = (e: KeyboardEvent) => {
     if (!this.enabled || !codes.has(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
+    this.syncShift(e);
+    if (e.repeat || this.keys.has(e.code)) return;
+    if (e.code.startsWith('Shift') && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.drift.toggle();
+    if (e.code === 'KeyE') this.bursts++;
     this.keys.add(e.code);
     if (e.code === 'KeyR' && !e.repeat) this.resetPressed = true;
   };
-  private up = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+  private up = (e: KeyboardEvent) => { this.syncShift(e); this.keys.delete(e.code); };
+  // Windows omits the first keyup when both Shift keys were held, which would leave drift stuck on.
+  private syncShift(e: KeyboardEvent) {
+    if (!e.shiftKey) { this.keys.delete('ShiftLeft'); this.keys.delete('ShiftRight'); }
+  }
   private blur = () => this.clear();
   constructor() {
     window.addEventListener('keydown', this.down);
@@ -34,11 +82,16 @@ export class Keyboard {
     window.addEventListener('blur', this.blur);
   }
   setEnabled(enabled: boolean) { this.enabled = enabled; this.clear(); }
-  clear() { this.keys.clear(); this.resetPressed = false; }
-  read(): Actions {
+  clear() { this.bursts = 0; this.keys.clear(); this.resetPressed = false; }
+  read(car: Car, dt: number): Actions {
     const reset = this.resetPressed;
     this.resetPressed = false;
-    return actionsForKeys(this.keys, this.scheme, reset);
+    const input = actionsForKeys(this.keys, this.scheme, reset);
+    if (reset) { this.drift.reset(); this.bursts = 0; }
+    input.drift = this.drift.request(car, input, dt);
+    input.boostPressed = this.bursts % 2 === 1;
+    this.bursts = 0;
+    return input;
   }
   dispose() {
     window.removeEventListener('keydown', this.down);

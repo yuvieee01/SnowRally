@@ -23,9 +23,29 @@ export const CONFIG = {
   yawResponse: 6,
   yawGripMargin: 1.02,
   lateralResponse: 12,
-  maxDriftAngle: 0.65,
-  driftMinAngle: 0.035,
+  maxDriftAngle: 1,
+  driftMinAngle: 0.07,
   driftMinSpeed: 8,
+  // Once sliding, a drift survives down to this lower speed.
+  driftSustainSpeed: 6,
+  // Slide angles (radians) held with neutral steering, and added by steering in.
+  driftNeutralAngle: 0.32,
+  driftSteerAngle: 0.24,
+  // A short countersteer only trims the slide to this angle. Holding it longer than
+  // driftSwapTime aims past straight, so the slide deliberately changes sides.
+  driftTrimAngle: 0.12,
+  driftCounterAngle: 0.12,
+  driftSwapTime: 0.35,
+  driftAngleGain: 3.4,
+  driftAngleRate: 1.15,
+  driftExitGain: 4.5,
+  driftExitAngle: 0.05,
+  driftYawResponse: 10,
+  // Extra cornering force at a full slide angle, as a fraction of surface grip.
+  driftCornerGrip: 0.75,
+  driftDriveReserve: 0.8,
+  driftBlendIn: 8,
+  driftBlendOut: 4,
   assistLimit: 0.045,
   assistStrength: 0.12,
   assistYawDamping: 0.012,
@@ -36,6 +56,13 @@ export const CONFIG = {
   boostCapacity: 100,
   damageLimit: 100,
   impactDamage: 13,
+  // Speed kept along the wall on a fresh impact, and rebound away from it.
+  wallScrub: 0.85,
+  wallBounce: 0.2,
+  // Impact speed into the wall that causes the full impactDamage.
+  wallFullImpact: 10,
+  // How quickly a wall turns the nose back along the road (radians per second).
+  wallDeflection: 2.5,
   recoveryDelay: 1.2,
   surfaces: {
     snow: { grip: 7, brake: 1, resistance: 1, drive: 1 },

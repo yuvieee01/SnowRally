@@ -45,9 +45,14 @@ export class VehicleAnimator {
     const average = heights.reduce((a, b) => a + b, 0) / heights.length;
     this.rig.root.position.set(car.x, average - 0.06, car.z);
     this.rig.root.rotation.y = car.yaw;
+    // In a slide the front wheels visibly countersteer toward the direction of travel.
+    const travelAngle = Math.atan2(lateral, Math.max(3, Math.abs(forward)));
+    const gripSteer = car.steering + car.assist;
+    const slideSteer = THREE.MathUtils.clamp(travelAngle * 0.9 + car.steering * 0.3, -0.7, 0.7);
+    const frontSteer = THREE.MathUtils.lerp(gripSteer, slideSteer, car.driftBlend);
     for (let i = 0; i < this.rig.wheels.length; i++) {
       const w = this.rig.wheels[i];
-      const steer = w.front ? car.steering + car.assist : 0;
+      const steer = w.front ? frontSteer : 0;
       w.pivot.rotation.y = steer;
       w.pivot.position.y = 0.46 + heights[i] - average;
       // Contact velocity at each wheel includes the vehicle's yaw rate.

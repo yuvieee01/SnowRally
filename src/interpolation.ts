@@ -11,5 +11,6 @@ export function interpolateCar(previous: Car, current: Car, alpha: number): Car 
     vx: mix(previous.vx, current.vx), vz: mix(previous.vz, current.vz),
     steering: mix(previous.steering, current.steering),
     assist: mix(previous.assist, current.assist), yawRate: mix(previous.yawRate, current.yawRate),
+    driftBlend: mix(previous.driftBlend, current.driftBlend),
   };
 }

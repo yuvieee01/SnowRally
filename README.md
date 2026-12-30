@@ -24,14 +24,17 @@ Open the URL printed by Vite.
 | Accelerate | W or ↑ |
 | Brake / reverse | S or ↓ |
 | Steer | A / D or ← / → |
-| Drift | Hold either Shift while steering at speed |
-| Boost | E |
+| Drift | Tap either Shift to arm or cancel |
+| Start / cancel boost | E |
 | Recover nearby | R |
+| Master mute | M |
 | Pause / resume | Esc |
 
-Choose WASD or arrow keys in **Driving settings**. Steering sensitivity is adjustable from 50% to 200%, and preferences are saved locally.
+Mix WASD and arrow keys freely. Steering sensitivity is fixed at 200%. Graphics start at Medium with 50% motion blur. Your graphics and audio preferences are saved locally. Use the circular arrow in either settings panel to restore its defaults.
 
-Press E once to spend the entire stored boost in a burst.
+While drifting, steer in for more angle, let go of steering to hold a shallower slide, or countersteer to swing the other way. A good drift corners tighter than normal steering and fills the boost meter.
+
+After countersteering, centre the wheels and let the car settle to disarm drift automatically. Press **E** to boost until empty, or press it again to save the remaining charge.
 
 ## Current features
 
@@ -42,9 +45,14 @@ Press E once to spend the entire stored boost in a burst.
 - A wide-body rally hatchback with working brake lights, animated suspension and winter tires
 - Powder that fans out as you slide, fresh tire marks and reflective lake ice
 - Winter daylight, long shadows and adjustable motion blur across three graphics presets
-- Speed and boost HUD, pause and restart
+- Digital speed, a segmented tachometer, automatic gears and a boost gauge
+- Dynamic engine, snow, ice and wind sounds with separate volume controls
 
 For evening light, add `?light=evening` to the game URL. For the wider chase view, use `?camera=classic`. Combine them with `?light=evening&camera=classic`.
+
+## Music
+
+[Goliath](https://www.scottbuckley.com.au/library/goliath/) by Scott Buckley starts on your first main-menu interaction and continues through driving. Pausing lowers the music temporarily. [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) by Scott Buckley is held in reserve. Both tracks are supplied unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Development
 

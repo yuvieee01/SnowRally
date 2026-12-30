@@ -6,15 +6,15 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export type Quality = 'low' | 'medium' | 'high';
 export type GraphicsSettings = { quality: Quality; blur: number };
-const defaults: GraphicsSettings = { quality: 'medium', blur: 0.35 };
+export const graphicsDefaults: Readonly<GraphicsSettings> = { quality: 'medium', blur: 0.5 };
 export function loadGraphics(): GraphicsSettings {
   try {
     const saved = JSON.parse(localStorage.getItem('snow-rally-graphics') ?? '{}');
     return {
-      quality: ['low', 'medium', 'high'].includes(saved.quality) ? saved.quality : defaults.quality,
-      blur: typeof saved.blur === 'number' ? Math.max(0, Math.min(1, saved.blur)) : defaults.blur,
+      quality: ['low', 'medium', 'high'].includes(saved.quality) ? saved.quality : graphicsDefaults.quality,
+      blur: typeof saved.blur === 'number' ? Math.max(0, Math.min(1, saved.blur)) : graphicsDefaults.blur,
     };
-  } catch { return { ...defaults }; }
+  } catch { return { ...graphicsDefaults }; }
 }
 export function saveGraphics(settings: GraphicsSettings) {
   try { localStorage.setItem('snow-rally-graphics', JSON.stringify(settings)); } catch { /* Storage may be unavailable. */ }
