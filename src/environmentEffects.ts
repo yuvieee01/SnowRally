@@ -73,12 +73,12 @@ export class SnowSpray {
     }
     this.advance(dt);
   }
-  update(car: Car, input: Actions, dt: number, density: number) {
+  update(car: Car, input: Actions, dt: number, density: number, collision = 0) {
     const v = speed(car), c = Math.cos(car.yaw), s = Math.sin(car.yaw);
     const forward = car.vx * s + car.vz * c;
     const lateral = car.vx * c - car.vz * s;
     const slip = Math.min(1, Math.abs(lateral) * .11 + Math.abs(car.slip) * .84);
-    const impact = Math.max(0, car.damage - this.lastDamage);
+    const impact = Math.max(collision * 16, car.damage - this.lastDamage);
     this.lastDamage = car.damage;
     const mass = { ice: .12, deep: 1.55, compacted: .63, snow: 1 }[car.surface];
     const load = (input.accelerate ? 1 : .44) + (input.brake ? .44 : 0) + slip * 1.45;
@@ -100,7 +100,7 @@ export class SnowSpray {
       p.position.set(px, p.ground + (gas ? .22 : .055), pz);
       const spread = gas ? .1 : side * (1.52 + this.random() * (3.7 + 6.8 * slip)) - lateral * .57;
       const back = gas ? -1.28 : -Math.sign(forward || 1) * v * (.04 + this.random() * .23);
-      const lift = gas ? .47 : (.54 + this.random()) * Math.min(4.2, v * .123) * (1 + slip * .59);
+      const lift = gas ? .47 : (.54 + this.random()) * Math.min(4.2, v * .123 + collision * 3) * (1 + slip * .59);
       p.velocity.set(s * back + c * spread, lift, c * back - s * spread);
       p.maxLife = (p.layer === 2 ? 1.42 : cloud ? .69 : .35) * (.64 + this.random() * .82);
       p.life = p.maxLife;

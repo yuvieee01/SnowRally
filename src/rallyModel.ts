@@ -325,3 +325,34 @@ export function createVehicle() {
   }
   return adaptModel({ body: finish(), wheel: winterWheel(), brake });
 }
+
+// Paint is shared across cars. Swap only this rig's meshes during recovery.
+export function ghostFinish(rig: VehicleRig) {
+  const originals = new Map<T.Mesh, T.Material>();
+  const faded = new Map<T.Material, T.Material>();
+  return (active: boolean) => {
+    if (active === (originals.size > 0)) return;
+    if (!active) {
+      originals.forEach((paint, mesh) => mesh.material = paint);
+      faded.forEach(paint => paint.dispose());
+      originals.clear();
+      faded.clear();
+      return;
+    }
+    for (const part of [rig.suspension, ...rig.wheels.map(w => w.pivot)]) {
+      part.traverse(mesh => {
+        if (!(mesh instanceof T.Mesh)) return;
+        const paint = mesh.material;
+        originals.set(mesh, paint);
+        if (!faded.has(paint)) {
+          const copy = paint.clone();
+          copy.transparent = true;
+          copy.opacity *= .38;
+          copy.depthWrite = false;
+          faded.set(paint, copy);
+        }
+        mesh.material = faded.get(paint);
+      });
+    }
+  };
+}

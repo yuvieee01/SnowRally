@@ -1,6 +1,6 @@
 import { CONFIG } from './config.ts';
 import { Keyboard, type KeyScheme } from './input.ts';
-import { createCar, stepCar, type Actions } from './physics.ts';
+import { createCar, stepCar, type Actions, type ContactRules } from './physics.ts';
 import { Transmission } from './transmission.ts';
 import { interpolateCar } from './interpolation.ts';
 
@@ -27,19 +27,19 @@ export class Driver {
     car.z -= offset * Math.sin(car.yaw);
     this.resetFeedback();
   }
-  private resetFeedback() {
+  resetFeedback() {
     this.previous = { ...this.car };
     this.input = neutral;
     this.keyboard.drift.reset();
     this.box = new Transmission();
     this.shift = 0;
   }
-  tick() {
+  tick(rules?: ContactRules) {
     const car = this.car;
     this.input = this.keyboard.read(car, CONFIG.step);
     this.previous = { ...car };
-    stepCar(car, this.input, CONFIG.step, STEERING);
-    const recovered = this.input.reset || (this.previous.damage > 0 && !car.damage);
+    stepCar(car, this.input, CONFIG.step, STEERING, rules);
+    const recovered = this.input.reset ? 'manual' : this.previous.damage > 0 && !car.damage ? 'automatic' : false;
     if (recovered) this.resetFeedback();
     this.shift = this.box.update(car, this.input, CONFIG.step) || this.shift;
     return recovered;

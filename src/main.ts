@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { isGuide, isTyping } from './input.ts';
 import { Driver, neutral } from './driver.ts';
-import { secondVehicle } from './rallyModel.ts';
+import { Interaction } from './interaction.ts';
+import { ghostFinish, secondVehicle } from './rallyModel.ts';
 import { RallyAudio, defaults, type Channel } from './audio.ts';
 import { hudMarkup, secondHud, createHud, icon } from './hud.ts';
 import { roadHeight } from './terrain.ts';
@@ -64,7 +65,7 @@ app.innerHTML = `
       <div><kbd>W A S D</kbd> Drive <kbd>Arrows</kbd></div>
       <div><kbd>Left Shift</kbd> Toggle drift <kbd>Right Shift</kbd></div>
       <div><kbd>E</kbd> Start / cancel boost <kbd>Enter</kbd></div>
-      <div><kbd>R</kbd> Reset <kbd>Backspace</kbd></div>
+      <div><kbd>R</kbd> Recover (−25% of boost) <kbd>Backspace</kbd></div>
       <div><span>Show controls</span><kbd>/ or ?</kbd></div>
       <div><span>Pause both</span><kbd>Esc</kbd></div>
     </div>
@@ -98,6 +99,13 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const menu = el('menu'), hud = el('hud'), guide = el<HTMLDialogElement>('dialog'), pauseDialog = el<HTMLDialogElement>('pause-dialog');
 let mode: 'menu' | 'playing' | 'paused' = 'menu';
 let split = false;
+let interaction = new Interaction();
+let impact = 0, shake = 0, shakeTime = 0;
+function clearInteraction() {
+  interaction = new Interaction();
+  impact = shake = shakeTime = 0;
+  for (const view of views) view.ghost(false);
+}
 
 let renderer: THREE.WebGLRenderer;
 try {
@@ -135,7 +143,7 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
   const camera = new THREE.PerspectiveCamera(58, 1, .15, 1800);
   const driver = new Driver();
   return {
-    vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
+    ghost: ghostFinish(vehicle), vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
     animator: new VehicleAnimator(vehicle), cluster: createHud(prefix),
     cinematic: new CinematicRenderer(renderer, scene, camera),
     snapCamera: true, cameraYaw: 0,
@@ -290,6 +298,7 @@ function configureSplit(active: boolean) {
   resize();
 }
 function restart() {
+  clearInteraction();
   for (const view of views) {
     view.driver.start(!split ? 'solo' : view === first ? 'wasd' : 'arrows', initialCar());
     resetView(view);
@@ -368,6 +377,7 @@ el('resume').onclick = () => setMode('playing');
 el('restart').onclick = restart;
 el('menu-return').onclick = () => {
   setMode('menu');
+  clearInteraction();
   configureSplit(false);
   first.driver.start('solo');
   resetView(first);
@@ -403,13 +413,29 @@ function frame(now: number) {
   const cpuStart = performance.now();
   renderer.info.reset();
   const rawDt = last ? (now - last) / 1000 : 0;
-  const dt = Math.min(rawDt, CONFIG.maxFrame);
+  let dt = Math.min(rawDt, CONFIG.maxFrame);
   last = now;
   if (mode === 'playing' && !inspection) {
     accumulator += dt;
+    impact = 0;
+    if (split) dt = 0;
     while (accumulator >= CONFIG.step) {
-      for (const view of views) if (view.driver.tick()) resetView(view);
       accumulator -= CONFIG.step;
+      if (!split) {
+        if (first.driver.tick()) resetView(first);
+        continue;
+      }
+      dt += CONFIG.step;
+      shakeTime = Math.max(0, shakeTime - CONFIG.step);
+      const hit = interaction.step(first.driver, views[1].driver);
+      if (hit) {
+        impact = shake = hit;
+        shakeTime = .22;
+      }
+      for (const [i, view] of views.entries()) {
+        if (interaction.recovered[i]) resetView(view);
+        view.ghost(interaction.ghost[i] > 0);
+      }
     }
   } else accumulator = 0;
 
@@ -451,7 +477,7 @@ function updateVehicle(view: View, dt: number) {
   coords.needsUpdate = true;
   if (mode === 'playing' && !inspection) {
     tracks.update(car);
-    spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45);
+    spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45, impact);
   }
   if (mode === 'menu' && !lakeInspection) {
     // Animate the parked car without stepping the driving simulation.
@@ -505,6 +531,12 @@ function renderView(view: View, dt: number) {
     target.set(car.x, 0.9 + vehicle.root.position.y, car.z);
   }
   look.copy(target);
+  if (shakeTime > 0) {
+    const kick = (.022 + .096 * shake) * (shakeTime / .22) ** 2;
+    look.y += kick * Math.cos(85 * shakeTime);
+    look.x += fz * kick * Math.sin(63 * shakeTime);
+    look.z -= fx * kick * Math.sin(63 * shakeTime);
+  }
   camera.lookAt(look);
   camera.fov = classic || lakeInspection || inspection ? 58 + Math.min(9, velocity * .2)
     : mode === 'menu' ? THREE.MathUtils.clamp(59 / camera.aspect, 39, 78) : 48 + Math.min(4, velocity * .1);
@@ -518,7 +550,7 @@ function renderView(view: View, dt: number) {
 
   if (mode !== 'menu') {
     cluster.update(car, velocity, transmission, keyboard.drift.enabled, mode === 'playing' ? dt : 0);
-    if (mode === 'playing' && view === first) audio.update(car, lastInput, transmission, driver.shift);
+    if (mode === 'playing' && view === first) audio.update(car, lastInput, transmission, driver.shift, impact);
     driver.shift = 0;
   }
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1

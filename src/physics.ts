@@ -42,7 +42,8 @@ function updateDriftSide(car: Car, held: boolean, command: number, forward: numb
   }
 }
 
-export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1) {
+export type ContactRules = { damage: boolean; pushing: boolean };
+export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, rules?: ContactRules) {
   if (input.reset) { recover(car); return; }
   car.impactCooldown = Math.max(0, car.impactCooldown - dt);
   const road = nearest(car.x, car.z);
@@ -145,7 +146,8 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1) {
   lateral += lateralForce * dt;
   car.vx = nx * forward + nrx * lateral;
   car.vz = nz * forward + nrz * lateral;
-  if (!input.accelerate && !input.brake && !spending && Math.hypot(car.vx, car.vz) < 0.25) {
+  // A sustained bumper push must overcome the parked-car cutoff.
+  if (!rules?.pushing && !input.accelerate && !input.brake && !spending && Math.hypot(car.vx, car.vz) < 0.25) {
     car.vx = 0; car.vz = 0; car.yawRate = 0;
   }
   car.x += car.vx * dt;
@@ -184,7 +186,7 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1) {
     if (car.impactCooldown <= 0) {
       car.vx *= CONFIG.wallScrub; car.vz *= CONFIG.wallScrub;
       car.yawRate *= 0.6;
-      car.damage += CONFIG.impactDamage * clamp(outward / CONFIG.wallFullImpact, 0.15, 1);
+      if (rules?.damage !== false) car.damage += CONFIG.impactDamage * clamp(outward / CONFIG.wallFullImpact, 0.15, 1);
       car.impactCooldown = CONFIG.recoveryDelay;
     }
     if (car.damage >= CONFIG.damageLimit) recover(car);

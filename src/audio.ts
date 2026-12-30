@@ -134,7 +134,7 @@ function createGraph(ctx: AudioContext) {
         smooth(param, 0, ctx.currentTime, .009);
       }
     },
-    update(car: Car, input: Actions, box: Transmission, shift: number) {
+    update(car: Car, input: Actions, box: Transmission, shift: number, collision = 0) {
       const t = ctx.currentTime, f = box.rpm / 120, load = box.load, rev = box.rpm/8000;
       // A tap brushes the snow, a sustained key press builds a stronger spray.
       brakeStart = input.brake ? brakeStart ?? t : undefined;
@@ -164,7 +164,8 @@ function createGraph(ctx: AudioContext) {
         if (car.boosting) transient(630, .31, .55);
         else transient(car.charge > 0 ? 1800 : 380, car.charge > 0 ? .11 : .32, .34);
       }
-      if (car.damage > damage) transient(125, .39, Math.min(2, .52 + (car.damage-damage)/9));
+      if (collision) transient(105, .32, .55 + 1.4 * collision);
+      else if (car.damage > damage) transient(125, .39, Math.min(2, .52 + (car.damage-damage)/9));
       previousBoost = car.boosting;
       damage = car.damage;
     }
