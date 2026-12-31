@@ -17,8 +17,10 @@ export class Driver {
   input = neutral;
   box = new Transmission();
   shift = 0;
+  wallHit = 0;
 
   start(scheme: KeyScheme, car = createCar()) {
+    this.wallHit = 0;
     this.keyboard.scheme = scheme;
     this.keyboard.clear();
     this.car = car;
@@ -38,7 +40,7 @@ export class Driver {
     const car = this.car;
     this.input = this.keyboard.read(car, CONFIG.step);
     this.previous = { ...car };
-    stepCar(car, this.input, CONFIG.step, STEERING, rules);
+    this.wallHit = Math.max(this.wallHit, stepCar(car, this.input, CONFIG.step, STEERING, rules) ?? 0);
     const recovered = this.input.reset ? 'manual' : this.previous.damage > 0 && !car.damage ? 'automatic' : false;
     if (recovered) this.resetFeedback();
     this.shift = this.box.update(car, this.input, CONFIG.step) || this.shift;

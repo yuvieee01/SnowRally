@@ -62,7 +62,7 @@ function createGraph(ctx: AudioContext) {
   const samples = noise.getChannelData(0);
   for (let i=0; i<samples.length; i++) samples[i] = Math.random()*2-1;
 
-  const impacts = new Set<AudioBufferSourceNode>();
+  const effects = new Map<AudioBufferSourceNode, GainNode>();
   function texture(bus: GainNode, frequency: number, q: number, duration = 0) {
     const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
     const volume = gain(bus);
@@ -76,9 +76,9 @@ function createGraph(ctx: AudioContext) {
     source.start(now, Math.random()*3);
     if (duration) {
       source.stop(now + duration);
-      if (bus !== buses.ui) impacts.add(source);
+      if (bus !== buses.ui) effects.set(source,bus);
       source.onended = () => {
-        impacts.delete(source);
+        effects.delete(source);
         source.disconnect(); filter.disconnect(); volume.disconnect();
       };
     }
@@ -89,86 +89,129 @@ function createGraph(ctx: AudioContext) {
     a.linearRampToValueAtTime(amount, t+.006);
     a.exponentialRampToValueAtTime(.0001, t+seconds);
   }
-  // Uneven exhaust pulses across a four-stroke cycle. A separate intake
-  // resonance opens with throttle even when the wheel speed is constant.
-  function motor(harmonics: number[], cutoff: number) {
-    const oscillator = ctx.createOscillator(), filter = ctx.createBiquadFilter();
-    oscillator.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(harmonics.length), Float32Array.from(harmonics)));
-    const volume = gain(buses.engine);
-    filter.frequency.value = cutoff;
-    oscillator.connect(filter).connect(volume);
-    oscillator.start();
-    return { detune: oscillator.detune, pitch: oscillator.frequency, tone: filter.frequency, volume: volume.gain };
+  // Low chassis thump, short panel crunch and a trailing spray of snow.
+  function crash(force: number, bus: GainNode, metal: boolean) {
+    const level = Math.min(1, force);
+    transient(92, .18 + .32*level, .85 + 2.4*level, bus);
+    transient(metal ? 670 : 315, .09 + level*.16, .24 + level*.85, bus);
+    transient(metal ? 2370 : 1240, .17 + level*.42, .09 + level*.28, bus);
+    if (metal && level > .25) transient(1430, .15, .35*level, bus);
   }
-  const exhaust = motor([0,.17,.45,.1,1,.11,.19,.06,.56,.08,.11,.08,.33,.03,.07,.02,.24], 470);
-  const intake = motor([0,1,.64,.38,.38,.28,.15,.2,.08,.1,.11,.07], 1300);
-  const combustion = texture(buses.engine, 238, .78), overrun = texture(buses.engine, 112, 1.3);
-  // Gate a noisy exhaust layer at the firing frequency. Shared, filtered
-  // detune noise gives both voices the same small cycle-to-cycle variation.
-  const flutter = ctx.createBufferSource(), low = ctx.createBiquadFilter();
-  flutter.buffer = noise;
-  flutter.loop = true;
-  low.frequency.value = 24;
-  const wobble = gain(exhaust.detune, 390);
-  wobble.connect(intake.detune);
-  flutter.connect(low).connect(wobble);
-  flutter.start();
-  const pulse = ctx.createOscillator();
-  const rasp = texture(buses.engine, 680, .72);
-  pulse.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(5), Float32Array.from([0,1,.65,.35,.19])));
-  const depth = gain(rasp, 0);
-  pulse.connect(depth);
-  pulse.start();
-  const roll = texture(buses.effects, 310, .65), slide = texture(buses.effects, 880, 1.24);
-  const powder = texture(buses.effects, 2500, .72), ice = texture(buses.effects, 3900, 2.1);
-  const wind = texture(buses.ambience, 490, .46), jet = texture(buses.effects, 1460, .54);
-  let previousBoost = false, damage = 0, brakeStart: number | undefined;
-  return {
-    track, buses, driving, soundtrack, engineLevel,
-    click: () => transient(1050, .057, .26, buses.ui),
-    reset() {
-      previousBoost = false; damage = 0; brakeStart = undefined;
-      for (const source of impacts) source.stop();
-      impacts.clear();
-      for (const param of [jet, roll, slide, powder, ice, wind, overrun, combustion, rasp, depth.gain, exhaust.volume, intake.volume]) {
-        smooth(param, 0, ctx.currentTime, .009);
-      }
-    },
-    update(car: Car, input: Actions, box: Transmission, shift: number, collision = 0) {
-      const t = ctx.currentTime, f = box.rpm / 120, load = box.load, rev = box.rpm/8000;
-      // A tap brushes the snow, a sustained key press builds a stronger spray.
-      brakeStart = input.brake ? brakeStart ?? t : undefined;
-      const mix = levels(car, input, brakeStart === undefined ? 0 : Math.min(1, .25 + (t-brakeStart)*3));
-      smooth(exhaust.pitch, f, t, .011);
-      smooth(intake.pitch, f*4.006, t, .011);
-      smooth(exhaust.volume, .155 + .21*load + .09*rev, t);
-      smooth(exhaust.tone, 310 + rev*870 + load*620, t);
-      smooth(intake.volume, .022 + rev*.12 + load*.18, t);
-      smooth(intake.tone, 420 + rev*1550 + load*1940, t);
-      smooth(pulse.frequency, f*4, t, .011);
-      smooth(depth.gain, .12 + load*.4, t);
-      smooth(rasp, .065 + load*.15 + rev*.08, t);
-      smooth(combustion, .105 + load*.22, t);
-      smooth(overrun, mix.coast*.39, t);
-      smooth(roll, mix.roll*.32, t);
-      smooth(slide, mix.slide*.36, t);
-      smooth(powder, mix.powder*.15, t);
-      smooth(ice, mix.ice*.17, t);
-      smooth(wind, .018 + mix.wind*.25, t);
-      smooth(jet, car.boosting ? .23 : 0, t, .012);
-      if (shift) {
-        transient(370, .094, .64, buses.engine);
-        if (shift < 0) transient(160, .19, .64, buses.engine);
-      }
-      if (previousBoost !== car.boosting) {
-        if (car.boosting) transient(630, .31, .55);
-        else transient(car.charge > 0 ? 1800 : 380, car.charge > 0 ? .11 : .32, .34);
-      }
-      if (collision) transient(105, .32, .55 + 1.4 * collision);
-      else if (car.damage > damage) transient(125, .39, Math.min(2, .52 + (car.damage-damage)/9));
-      previousBoost = car.boosting;
-      damage = car.damage;
+
+  const shared = buses;
+  function vehicle(index: number) {
+    const outputs: { pan: StereoPannerNode; level: GainNode }[] = [];
+    function channel(parent: GainNode) {
+      const pan = ctx.createStereoPanner();
+      pan.connect(parent);
+      const level = gain(pan);
+      outputs.push({pan,level});
+      return level;
     }
+    const buses = { engine: channel(shared.engine), effects: channel(shared.effects),
+      ambience: channel(shared.ambience) };
+    // Uneven exhaust pulses across a four-stroke cycle. A separate intake
+    // resonance opens with throttle even when the wheel speed is constant.
+    function motor(harmonics: number[], cutoff: number) {
+      const oscillator = ctx.createOscillator(), filter = ctx.createBiquadFilter();
+      oscillator.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(harmonics.length), Float32Array.from(harmonics)));
+      const volume = gain(buses.engine);
+      filter.frequency.value = cutoff;
+      oscillator.connect(filter).connect(volume);
+      oscillator.start();
+      return { detune: oscillator.detune, pitch: oscillator.frequency, tone: filter.frequency, volume: volume.gain };
+    }
+    const exhaust = motor([0,.17,.45,.1,1,.11,.19,.06,.56,.08,.11,.08,.33,.03,.07,.02,.24], 470);
+    const intake = motor([0,1,.64,.38,.38,.28,.15,.2,.08,.1,.11,.07], 1300);
+    const combustion = texture(buses.engine, 238, .78), overrun = texture(buses.engine, 112, 1.3);
+    // Gate a noisy exhaust layer at the firing frequency. Shared, filtered
+    // detune noise gives both voices the same small cycle-to-cycle variation.
+    const flutter = ctx.createBufferSource(), low = ctx.createBiquadFilter();
+    flutter.buffer = noise;
+    flutter.loop = true;
+    low.frequency.value = 24;
+    const wobble = gain(exhaust.detune, 390);
+    wobble.connect(intake.detune);
+    flutter.connect(low).connect(wobble);
+    flutter.start();
+    const pulse = ctx.createOscillator();
+    const rasp = texture(buses.engine, 680, .72);
+    pulse.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(5), Float32Array.from([0,1,.65,.35,.19])));
+    const depth = gain(rasp, 0);
+    pulse.connect(depth);
+    pulse.start();
+    const roll = texture(buses.effects, 310, .65), slide = texture(buses.effects, 880, 1.24);
+    const powder = texture(buses.effects, 2500, .72), ice = texture(buses.effects, 3900, 2.1);
+    const wind = texture(buses.ambience, 490, .46), jet = texture(buses.effects, 1460, .54);
+    let previousBoost = false, brakeStart: number | undefined;
+    return {
+      route(split: boolean, enabled: boolean) {
+        for (const {pan,level} of outputs) {
+          smooth(pan.pan, split ? (index ? .48 : -.48) : 0, ctx.currentTime);
+          smooth(level.gain, enabled ? (split ? .72 : 1) : 0, ctx.currentTime);
+        }
+      },
+      wall(force: number) { crash(force, buses.effects, false); },
+      reset() {
+        for (const [source,bus] of effects) {
+          if (bus === buses.effects || bus === buses.engine || bus === shared.effects) source.stop();
+        }
+        previousBoost = false; brakeStart = undefined;
+        for (const param of [jet, roll, slide, powder, ice, wind, overrun, combustion, rasp, depth.gain, exhaust.volume, intake.volume]) {
+          smooth(param, 0, ctx.currentTime, .009);
+        }
+      },
+      update(car: Car, input: Actions, box: Transmission, shift: number) {
+        const t = ctx.currentTime, f = box.rpm / (index ? 119 : 120), load = box.load, rev = box.rpm/8000;
+        // A tap brushes the snow, a sustained key press builds a stronger spray.
+        brakeStart = input.brake ? brakeStart ?? t : undefined;
+        const mix = levels(car, input, brakeStart === undefined ? 0 : Math.min(1, .25 + (t-brakeStart)*3));
+        smooth(exhaust.pitch, f, t, .011);
+        smooth(intake.pitch, f*4.006, t, .011);
+        smooth(exhaust.volume, .155 + .21*load + .09*rev, t);
+        smooth(exhaust.tone, 310 + rev*870 + load*620, t);
+        smooth(intake.volume, .022 + rev*.12 + load*.18, t);
+        smooth(intake.tone, 420 + rev*1550 + load*1940, t);
+        smooth(pulse.frequency, f*4, t, .011);
+        smooth(depth.gain, .12 + load*.4, t);
+        smooth(rasp, .065 + load*.15 + rev*.08, t);
+        smooth(combustion, .105 + load*.22, t);
+        smooth(overrun, mix.coast*.39, t);
+        smooth(roll, mix.roll*.32, t);
+        smooth(slide, mix.slide*.36, t);
+        smooth(powder, mix.powder*.15, t);
+        smooth(ice, mix.ice*.17, t);
+        smooth(wind, .018 + mix.wind*.25, t);
+        smooth(jet, car.boosting ? .23 : 0, t, .012);
+        if (shift) {
+          transient(370, .094, .64, buses.engine);
+          if (shift < 0) transient(160, .19, .64, buses.engine);
+        }
+        if (previousBoost !== car.boosting) {
+          if (car.boosting) transient(630, .31, .55, buses.effects);
+          else transient(car.charge > 0 ? 1800 : 380, car.charge > 0 ? .11 : .32, .34, buses.effects);
+        }
+        previousBoost = car.boosting;
+      }
+    };
+  }
+  // One mixer and soundtrack, with separate persistent voices for both cars.
+  const voices = [vehicle(0),vehicle(1)];
+  return {
+    track, buses, driving, soundtrack, engineLevel, voices,
+    collision(force: number) { crash(force, buses.effects, true); },
+    signal(count: number) {
+      const tone = ctx.createOscillator(), level = gain(buses.ui,0);
+      const now = ctx.currentTime;
+      tone.frequency.value = count ? 540 : 1080;
+      tone.connect(level);
+      level.gain.linearRampToValueAtTime(.14,now+.012);
+      level.gain.exponentialRampToValueAtTime(.0001,now+(count ? .21 : .47));
+      tone.start(); tone.stop(now+.5);
+      tone.onended = () => { tone.disconnect(); level.disconnect(); };
+    },
+    launch: () => transient(730, .24, .55),
+    click: () => transient(1050, .057, .26, buses.ui),
   };
 }
 
@@ -181,12 +224,20 @@ export class RallyAudio {
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.graph = createGraph(this.ctx);
+      this.route(false);
       this.apply();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     const track = this.graph?.track;
     if (track?.paused) void track.play().catch(() => {});
   }
+  route(split: boolean) {
+    this.graph?.voices.forEach((voice,i) => voice.route(split, i === 0 || split));
+  }
+  wall(index: number, force: number) { this.graph?.voices[index].wall(force); }
+  collision(force: number) { this.graph?.collision(force); }
+  signal(count: number) { this.graph?.signal(count); }
+  launch() { this.graph?.launch(); }
   click() { this.graph?.click(); }
   apply() {
     try { localStorage.setItem(storageKey, JSON.stringify(this.mix)); } catch { /* session only */ }
@@ -205,6 +256,8 @@ export class RallyAudio {
     const level = mode === 'paused' ? .3 : 1;
     smooth(this.graph.soundtrack.gain, focused ? level : 0, now, focused ? .12 : .015);
   }
-  reset() { this.graph?.reset(); }
-  update(...args: Parameters<ReturnType<typeof createGraph>['update']>) { this.graph?.update(...args); }
+  reset(index: number) { this.graph?.voices[index].reset(); }
+  update(index: number, car: Car, input: Actions, box: Transmission, shift: number) {
+    this.graph?.voices[index].update(car,input,box,shift);
+  }
 }

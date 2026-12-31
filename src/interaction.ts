@@ -1,6 +1,6 @@
 import { CONFIG } from './config.ts';
 import type { Driver } from './driver.ts';
-import { recover, type Car } from './physics.ts';
+import { recover, type Car, type RaceModifiers } from './physics.ts';
 import { nearest, surfaceAt } from './track.ts';
 
 // Distances in metres, speeds in m/s and durations in seconds.
@@ -71,8 +71,15 @@ export class Interaction {
     this.rules = { ...interactionDefaults, ...options };
   }
 
-  private protect(driver: Driver, other: Car, index: number, manual: boolean) {
+  reverse = false;
+  recoverDriver(driver: Driver, other: Car | undefined, index: number, t: number) {
+    driver.car.safeT = t;
+    recover(driver.car);
+    this.protect(driver, other, index, false);
+  }
+  private protect(driver: Driver, other: Car | undefined, index: number, manual: boolean) {
     const car = driver.car;
+    if (this.reverse) car.yaw += Math.PI;
     if (manual) car.charge *= 1 - this.rules.resetCost;
     // Only move laterally from the last safe projection, never along the route.
     const lane = index === 0 ? 1.72 : -1.72;
@@ -80,7 +87,7 @@ export class Interaction {
     for (const offset of [lane, -lane, lane*2, -lane*2]) {
       car.x = x + offset*Math.cos(car.yaw);
       car.z = z - offset*Math.sin(car.yaw);
-      if (!contact(car, other, .2)) break;
+      if (!other || !contact(car, other, .2)) break;
     }
     car.surface = surfaceAt(car.safeT);
     driver.resetFeedback();
@@ -89,28 +96,30 @@ export class Interaction {
   }
 
   // Called exactly once to advance both drivers on the same clock.
-  step(first: Driver, second: Driver) {
+  step(first: Driver, second: Driver, racers?: RaceModifiers[]) {
     const drivers = [first, second], a = first.car, b = second.car;
+    const classified = racers?.some(r => r.finished);
     if (this.lockout) this.lockout--;
     for (const [i, driver] of drivers.entries()) {
       this.recovered[i] = false;
+      if (racers?.[i].finished) continue;
       // Normal bank contact is handled by stepCar. Recover an escaped car
       // before projection could pin it to an unrelated part of the circuit.
       if (nearest(driver.car.x, driver.car.z).distance > CONFIG.boundary + 1) {
         recover(driver.car);
-        this.protect(driver, drivers[1-i].car, i, false);
+        this.protect(driver, classified ? undefined : drivers[1-i].car, i, false);
         continue;
       }
-      const reset = driver.tick({ damage: this.rules.damage, pushing: this.pushing });
-      if (reset) this.protect(driver, drivers[1-i].car, i, reset === 'manual');
+      const reset = driver.tick({ damage: this.rules.damage, pushing: !classified && this.pushing, race: racers?.[i] });
+      if (reset) this.protect(driver, classified ? undefined : drivers[1-i].car, i, reset === 'manual');
     }
     for (const [i] of drivers.entries()) {
       if (this.recovered[i]) continue;
       if (this.ghost[i] > 1) this.ghost[i]--;
-      else if (this.ghost[i] && !contact(a,b,.2)) this.ghost[i] = 0;
+      else if (this.ghost[i] && (classified || !contact(a,b,.2))) this.ghost[i] = 0;
     }
     this.pushing = false;
-    if (!this.rules.collisions || this.ghost.some(Boolean)) {
+    if (!this.rules.collisions || classified || this.ghost.some(Boolean)) {
       this.touching = false;
       return 0;
     }

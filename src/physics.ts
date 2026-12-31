@@ -42,13 +42,14 @@ function updateDriftSide(car: Car, held: boolean, command: number, forward: numb
   }
 }
 
-export type ContactRules = { damage: boolean; pushing: boolean };
+export type RaceModifiers = { assist: number; launch: boolean; nitro: boolean; finished: boolean };
+export type ContactRules = { damage: boolean; pushing: boolean; race?: RaceModifiers };
 export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, rules?: ContactRules) {
   if (input.reset) { recover(car); return; }
   car.impactCooldown = Math.max(0, car.impactCooldown - dt);
   const road = nearest(car.x, car.z);
   car.surface = road.surface;
-  if (road.distance < CONFIG.roadWidth - 1) car.safeT = road.t;
+  if (!rules?.race && road.distance < CONFIG.roadWidth - 1) car.safeT = road.t;
   const surface = CONFIG.surfaces[car.surface];
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
   const rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
@@ -78,7 +79,11 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
     : 0;
   car.assist = moveTowards(car.assist, assistTarget, CONFIG.assistLimit * CONFIG.yawResponse * dt);
   const steer = car.steering + car.assist;
-  if (input.boostPressed ?? (input.boost && !car.boostHeld)) {
+  const race = rules?.race;
+  const assist = race?.assist ?? 0;
+  const limitSpeed = CONFIG.maxSpeed * (1 + .03 * assist);
+  if (race?.nitro === false) car.boosting = false;
+  else if (input.boostPressed ?? (input.boost && !car.boostHeld)) {
     if (car.boosting) car.boosting = false;
     else if (car.charge > 0 && forward > 3) car.boosting = true;
   }
@@ -96,11 +101,11 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
   if (input.brake) {
     if (forward > 0) forward = Math.max(0, forward - CONFIG.brake * surface.brake * longitudinalReserve * dt);
     else forward -= CONFIG.acceleration * 0.7 * dt;
-  } else if (input.accelerate && forward <= CONFIG.maxSpeed + 1e-8) forward += CONFIG.acceleration * surface.drive * longitudinalReserve * dt;
-  if (spending) forward += CONFIG.boostAcceleration * dt;
+  } else if (input.accelerate && forward <= limitSpeed + 1e-8) forward += CONFIG.acceleration * surface.drive * longitudinalReserve * dt;
+  if (spending || race?.launch) forward += CONFIG.boostAcceleration * dt;
   const resistance = (CONFIG.rollingDrag * surface.resistance + CONFIG.airDrag * forward * forward) * dt;
   forward = moveTowards(forward, 0, resistance);
-  forward = clamp(forward, Math.min(-CONFIG.reverseSpeed, oldForward), spending ? CONFIG.boostSpeed : Math.max(CONFIG.maxSpeed, oldForward));
+  forward = clamp(forward, Math.min(-CONFIG.reverseSpeed, oldForward), spending ? CONFIG.boostSpeed : Math.max(limitSpeed, oldForward));
 
   // Limit requested yaw by the lateral acceleration available on the surface.
   car.frontGrip = surface.grip * CONFIG.frontShare;
@@ -159,7 +164,7 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
   if (car.drift) {
     const reward = Math.min(1, Math.abs(car.slip) * 1.8) * dt;
     car.xp += reward * 12;
-    if (!spending) car.charge = Math.min(CONFIG.boostCapacity, car.charge + reward * 15);
+    if (!spending && race?.nitro !== false) car.charge = Math.min(CONFIG.boostCapacity, car.charge + reward * 15 * (1 + .15 * assist));
   }
   const after = nearest(car.x, car.z);
   if (after.distance > CONFIG.boundary - 0.5 && speed(car) > 2) {
@@ -183,12 +188,14 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
       car.vx -= outward * (1 + CONFIG.wallBounce) * nx;
       car.vz -= outward * (1 + CONFIG.wallBounce) * nz;
     }
-    if (car.impactCooldown <= 0) {
+    const fresh = car.impactCooldown <= 0;
+    if (fresh) {
       car.vx *= CONFIG.wallScrub; car.vz *= CONFIG.wallScrub;
       car.yawRate *= 0.6;
       if (rules?.damage !== false) car.damage += CONFIG.impactDamage * clamp(outward / CONFIG.wallFullImpact, 0.15, 1);
       car.impactCooldown = CONFIG.recoveryDelay;
     }
     if (car.damage >= CONFIG.damageLimit) recover(car);
+    if (fresh && outward > .65) return Math.min(1, outward / CONFIG.wallFullImpact);
   }
 }

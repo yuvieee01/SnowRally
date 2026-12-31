@@ -69,6 +69,18 @@ export class DriftToggle {
 export class Keyboard {
   readonly drift = new DriftToggle();
   private bursts = 0;
+  private throttleEdge = false;
+  takeThrottlePress() {
+    const edge = this.throttleEdge;
+    this.throttleEdge = false;
+    return edge;
+  }
+  gridInput() {
+    this.pendingShift = false;
+    this.bursts = 0;
+    this.resetPressed = false;
+    return actionsForKeys(this.keys, this.scheme, false);
+  }
   scheme: KeyScheme = 'solo';
   private enabled = false;
   private keys = new Set<string>();
@@ -85,6 +97,7 @@ export class Keyboard {
     if (e.repeat || this.keys.has(e.code)) return;
     if (e.code.startsWith('Shift') && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.pendingShift = true;
     if (e.code === 'KeyE' || e.code === 'Enter') this.bursts++;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') this.throttleEdge = true;
     this.keys.add(e.code);
     if (e.code === 'KeyR' || e.code === 'Backspace') this.resetPressed = true;
   };
@@ -114,7 +127,7 @@ export class Keyboard {
     window.addEventListener('blur', this.blur);
   }
   setEnabled(enabled: boolean) { this.enabled = enabled; this.clear(); }
-  clear() { this.pendingShift = false; this.bursts = 0; this.keys.clear(); this.resetPressed = false; }
+  clear() { this.throttleEdge = false; this.pendingShift = false; this.bursts = 0; this.keys.clear(); this.resetPressed = false; }
   read(car: Car, dt: number): Actions {
     const reset = this.resetPressed;
     this.resetPressed = false;

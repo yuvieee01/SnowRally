@@ -19,7 +19,9 @@ Open the URL printed by Vite.
 
 ## Head-to-Head
 
-Choose **Head-to-Head** to share one keyboard and drive side by side on the winter circuit. Each player gets a chase camera, instruments and a separate boost reserve. In free driving, you can trade paint and push a rival wide.
+Choose **Head-to-Head** to race a friend on one keyboard with separate chase cameras. Pick **1, 2, 3, 5 or 10 laps** and choose whether to allow contact, damage, nitro and catch-up assistance. The game picks clockwise or anticlockwise for both drivers.
+
+Time a fresh press of **W** or **↑** just as **GO** appears for a free nitro launch. Drive through the glowing blue checkpoints and cross the black-and-white grid to complete each lap. Checkpoints reach both snowbanks. Follow the chevrons through bends and listen for each car on its side of the stereo mix. The winner’s car keeps driving automatically while the other driver has up to 30 seconds to cross the line. The winner’s time is locked.
 
 A manual recovery costs a quarter of your remaining boost. Automatic recovery keeps it all. Both keep your XP. A translucent car can drive through its opponent for at least two seconds and becomes solid again once clear.
 
@@ -30,7 +32,7 @@ A manual recovery costs a quarter of your remaining boost. Automatic recovery ke
 | Start or cancel boost | E | Enter |
 | Recover nearby | R | Backspace |
 
-Press **/** or **?** to show the controls again. **Esc** pauses both views.
+Press **/** or **?** to show the controls again. **Esc** pauses both views. Resume starts a shared three-second countdown.
 
 ## Solo controls
 

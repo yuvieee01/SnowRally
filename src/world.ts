@@ -59,5 +59,5 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     }
     sun.position.copy(target).add(offset);
   }
-  return { sun, pond, forest, ready, focus, offset };
+  return { evening, sun, pond, forest, ready, focus, offset };
 }

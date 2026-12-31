@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { isGuide, isTyping } from './input.ts';
 import { Driver, neutral } from './driver.ts';
-import { Interaction } from './interaction.ts';
+import { turnBoards } from './turnBoards.ts';
+import { raceMarkers } from './raceMarkers.ts';
+import { Race } from './race.ts';
+import { raceDialogs, racingInfo, readSettings, updateRace } from './raceHud.ts';
 import { ghostFinish, secondVehicle } from './rallyModel.ts';
 import { RallyAudio, defaults, type Channel } from './audio.ts';
 import { hudMarkup, secondHud, createHud, icon } from './hud.ts';
@@ -45,11 +48,12 @@ app.innerHTML = `
     <button class="secondary" id="menu-audio">Audio settings</button>
   </main>
   <section id="hud" class="hud hidden" aria-label="Driving information">
-    <div class="player-tag">P1 <span>WASD</span></div>${hudMarkup}
+    <div class="player-tag">P1 <span>WASD</span></div>${racingInfo}${hudMarkup}
   </section>
   <section id="right-hud" class="hud hidden" aria-label="Player 2 driving information">
-    <div class="player-tag">P2 <span>ARROWS</span></div>${secondHud}
+    <div class="player-tag">P2 <span>ARROWS</span></div>${racingInfo}${secondHud}
   </section>
+  ${raceDialogs}
   <dialog id="audio-dialog">
     <div class="dialog-head"><span class="eyebrow">SR / SOUND</span>${restoreButton('audio')}<button id="close-audio" aria-label="Close audio settings">×</button></div>
     <h2>Audio settings</h2>
@@ -69,6 +73,7 @@ app.innerHTML = `
       <div><span>Show controls</span><kbd>/ or ?</kbd></div>
       <div><span>Pause both</span><kbd>Esc</kbd></div>
     </div>
+    <p class="dual-controls">Pass through the glowing checkpoints in order. The chequered stripe marks the finish. Press accelerate just as GO appears for a perfect launch. The second driver has 30 seconds to finish.</p>
     <div class="control-list solo-controls">
       <div><span>Show controls</span><kbd>/ or ?</kbd></div>
       <div><span>Accelerate</span><span><kbd>W</kbd> / <kbd>↑</kbd></span></div><div><span>Brake / reverse</span><span><kbd>S</kbd> / <kbd>↓</kbd></span></div>
@@ -92,6 +97,7 @@ app.innerHTML = `
     <button id="pause-controls" class="secondary">Controls</button>
     <button id="pause-audio" class="secondary">Audio settings</button>
     <button id="pause-graphics" class="secondary">Graphics settings</button>
+    <button id="setup-return" class="secondary">Race setup</button>
     <button id="menu-return" class="secondary">Return to main menu</button>
   </dialog>`;
 
@@ -99,10 +105,12 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const menu = el('menu'), hud = el('hud'), guide = el<HTMLDialogElement>('dialog'), pauseDialog = el<HTMLDialogElement>('pause-dialog');
 let mode: 'menu' | 'playing' | 'paused' = 'menu';
 let split = false;
-let interaction = new Interaction();
+let race: Race | undefined;
+let direction: 1 | -1 = 1;
+let front = Math.random() < .5 ? 0 : 1;
 let impact = 0, shake = 0, shakeTime = 0;
 function clearInteraction() {
-  interaction = new Interaction();
+  race = undefined;
   impact = shake = shakeTime = 0;
   for (const view of views) view.ghost(false);
 }
@@ -125,6 +133,9 @@ renderer.toneMappingExposure = 1.05;
 el('viewport').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const world = createWorld(scene, renderer);
+const markers = raceMarkers();
+const boards = turnBoards();
+scene.add(markers.group,boards.group);
 const soloGraphics = loadGraphics();
 let graphics = soloGraphics;
 const contactMaterial = new THREE.MeshBasicMaterial({
@@ -247,18 +258,23 @@ document.addEventListener('click', e => {
   if ((e.target as Element).closest('button')) audio.click();
 }, true);
 function resetView(view: View) {
+  view.vehicle.root.visible = true;
   view.tracks.clear();
   view.spray.clear();
   view.animator.reset();
   view.snapCamera = true;
   view.cluster.reset(view.driver.car.xp);
-  if (view === first) audio.reset();
+  audio.reset(views.indexOf(view));
 }
-function setMode(next: typeof mode) {
+function setMode(next: typeof mode, fresh = false) {
+  if (race && !fresh && mode === 'paused' && next === 'playing') {
+    race.resume();
+    audio.signal(3);
+  }
   mode = next;
   syncAudio();
   for (const view of views) {
-    view.driver.keyboard.setEnabled(next === 'playing');
+    view.driver.keyboard.setEnabled(next === 'playing' && !race?.players[views.indexOf(view)].finished);
     view.driver.input = neutral;
   }
   document.querySelectorAll('.driving-hint').forEach(hint => {
@@ -284,11 +300,14 @@ function initialCar() {
 function configureSplit(active: boolean) {
   if (split === active) return;
   split = active;
+  audio.route(active);
+  markers.group.visible = active;
   if (active) views.push(makeView(secondVehicle(vehicle), 'p2-'));
   else removeSecond();
   world.pond.setSplit(active);
   graphics = active ? { ...soloGraphics } : soloGraphics;
   document.body.classList.toggle('split', active);
+  el('restart').textContent = active ? 'Restart race' : 'Restart drive';
   rightHud.classList.toggle('hidden', !active);
   el('driving-hint').innerHTML = active
     ? '<kbd>WASD</kbd> Drive · <kbd>L Shift</kbd> Drift · <kbd>E</kbd> Boost · <kbd>R</kbd> Reset' : soloHint;
@@ -297,16 +316,34 @@ function configureSplit(active: boolean) {
   showQuality();
   resize();
 }
+const setup = el<HTMLDialogElement>('race-setup');
+const confirmation = el<HTMLDialogElement>('confirm-race');
+const result = el<HTMLDialogElement>('race-end');
+function openSetup() {
+  direction = Math.random() < .5 ? 1 : -1;
+  el('direction').textContent = direction === 1 ? 'Clockwise' : 'Anticlockwise';
+  setup.showModal();
+}
 function restart() {
   clearInteraction();
-  for (const view of views) {
-    view.driver.start(!split ? 'solo' : view === first ? 'wasd' : 'arrows', initialCar());
-    resetView(view);
-  }
-  setMode('playing');
+  if (split) {
+    race = new Race(views.map(v=>v.driver), readSettings(setup.querySelector('form')!), direction, front);
+  } else first.driver.start('solo',initialCar());
+  for (const view of views) resetView(view);
+  accumulator = 0;
+  setMode('playing', true);
+  boards.orient(race?.direction ?? 1);
+  if (race) { audio.route(true); audio.signal(3); }
 }
 el('drive').onclick = restart;
-el('duel').onclick = () => { configureSplit(true); restart(); };
+el('duel').onclick = openSetup;
+el('start-race').onclick = e => {
+  e.preventDefault();
+  setup.close();
+  front = 1-front;
+  configureSplit(true);
+  restart();
+};
 window.addEventListener('keydown', e => {
   if (mode !== 'playing' || !isGuide(e) || isTyping(e) || e.altKey || e.ctrlKey || e.metaKey) return;
   e.preventDefault();
@@ -344,7 +381,7 @@ el('restore-audio').onclick = () => {
 function mute() { audio.mix.muted = !audio.mix.muted; audio.apply(); showMute(); }
 el('mute').onclick = mute;
 el('menu-audio').onclick = el('pause-audio').onclick = el('audio').onclick = () => {
-  if (mode === 'playing') setMode('paused');
+  if (mode === 'playing' && !race?.complete) setMode('paused');
   audioDialog.showModal();
 };
 el('close-audio').onclick = () => audioDialog.close();
@@ -374,27 +411,44 @@ blur.oninput = () => { graphics.blur = Number(blur.value) / 100; if (!split) sav
 el('close-guide').onclick = () => guide.close();
 el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
-el('restart').onclick = restart;
-el('menu-return').onclick = () => {
+function leave(setupAgain = false) {
+  result.close();
   setMode('menu');
   clearInteraction();
   configureSplit(false);
+  boards.orient(1);
   first.driver.start('solo');
   resetView(first);
-};
+  if (setupAgain) openSetup();
+}
+function confirmAction(title: string, action: () => void) {
+  if (!race) return action();
+  el('confirm-title').textContent = title;
+  confirmation.returnValue = '';
+  confirmation.onclose = () => {
+    if (confirmation.returnValue === 'yes') action();
+  };
+  confirmation.showModal();
+}
+el('restart').onclick = () => confirmAction('Restart race?', restart);
+el('menu-return').onclick = () => confirmAction('Leave race?', () => leave());
+el('setup-return').onclick = () => confirmAction('Change race settings?', () => leave(true));
+el('new-race').onclick = () => leave(true);
+el('leave-race').onclick = () => leave();
+result.oncancel = e => e.preventDefault();
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.code !== 'Escape') return;
-  if (mode === 'menu' || guide.open || graphicsDialog.open || audioDialog.open) return;
+  if (mode === 'menu' || confirmation.open || result.open || guide.open || graphicsDialog.open || audioDialog.open) return;
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) setMode(mode === 'playing' ? 'paused' : 'playing');
 }, true);
 
 // Without this the car keeps driving with its keys released after switching windows.
-function pauseWhenAway() { if (mode === 'playing' && !inspection) setMode('paused'); }
+function pauseWhenAway() { if (mode === 'playing' && !inspection && !race?.complete) setMode('paused'); }
 function syncAudio() {
-  audio.setMode(mode, !document.hidden && document.hasFocus());
+  audio.setMode(race?.complete || race?.resuming ? 'paused' : mode, !document.hidden && document.hasFocus());
 }
 function onFocusChange() {
   if (document.hidden || !document.hasFocus()) pauseWhenAway();
@@ -415,32 +469,52 @@ function frame(now: number) {
   const rawDt = last ? (now - last) / 1000 : 0;
   let dt = Math.min(rawDt, CONFIG.maxFrame);
   last = now;
-  if (mode === 'playing' && !inspection) {
+  if (mode === 'playing' && !inspection && !race?.complete) {
     accumulator += dt;
     impact = 0;
     if (split) dt = 0;
     while (accumulator >= CONFIG.step) {
       accumulator -= CONFIG.step;
-      if (!split) {
+      if (!race) {
         if (first.driver.tick()) resetView(first);
         continue;
       }
-      dt += CONFIG.step;
-      shakeTime = Math.max(0, shakeTime - CONFIG.step);
-      const hit = interaction.step(first.driver, views[1].driver);
+      const count = race.count, interaction = race.interaction;
+      if (!race.resuming) dt += CONFIG.step;
+      if (!count) shakeTime = Math.max(0, shakeTime - CONFIG.step);
+      const hit = race.step();
+      if (race.count !== count) {
+        audio.signal(race.count);
+        if (!race.count) syncAudio();
+      }
+      if (race.launched) audio.launch();
       if (hit) {
         impact = shake = hit;
         shakeTime = .22;
       }
       for (const [i, view] of views.entries()) {
         if (interaction.recovered[i]) resetView(view);
-        view.ghost(interaction.ghost[i] > 0);
+        view.ghost(interaction.ghost[i] > 0 && !race.players[i].finished);
+        if (race.players[i].finished && view.vehicle.root.visible) {
+          view.vehicle.root.visible = false;
+          view.spray.clear();
+        }
       }
+      if (race.complete) break;
+    }
+    if (impact) audio.collision(impact);
+    for (const [i,{driver}] of views.entries()) {
+      if (driver.wallHit) audio.wall(i,driver.wallHit);
+      if (!race?.resuming) {
+        audio.update(i,driver.car,driver.input,driver.box,driver.shift);
+      }
+      driver.wallHit = driver.shift = 0;
     }
   } else accumulator = 0;
 
   // Update both cars before either camera can see them.
   for (const view of views) updateVehicle(view, dt);
+  if (world.evening) boards.illuminate(views.filter((_,i)=>!race?.players[i].finished).map(v=>v.headlights.light));
   const width = window.innerWidth / views.length;
   if (split) renderer.setScissorTest(true);
   // Offscreen composer passes own their whole targets. Scissor the final canvas pass.
@@ -449,11 +523,22 @@ function frame(now: number) {
       renderer.setViewport(index * width, 0, width, window.innerHeight);
       renderer.setScissor(index * width, 0, width, window.innerHeight);
     }
+    // Keep the finisher in their own view only, clear of the second driver.
+    if (race?.players[index].finished) view.vehicle.root.visible = true;
+    if (race) {
+      const player = race.players[index];
+      markers.showGate(player.finished ? null : player.next || (player.missed ? 0 : 1),race.direction,view.vehicle.root.position);
+    }
     renderView(view, dt);
+    if (race?.players[index].finished) view.vehicle.root.visible = false;
   }
   if (split) {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  }
+  if (race && !result.open) {
+    updateRace(race);
+    if (race.complete) audio.setMode('paused',document.hasFocus());
   }
   stats?.update(renderer, rawDt, performance.now() - cpuStart);
   requestAnimationFrame(frame);
@@ -461,9 +546,13 @@ function frame(now: number) {
 
 function updateVehicle(view: View, dt: number) {
   const { driver, vehicle, animator, contact, tracks, spray } = view;
+  if (race?.resuming) {
+    view.visualCar = driver.car;
+    return;
+  }
   if (inspection) driver.car = inspection.update(dt);
   const { car, input: lastInput, box: transmission } = driver;
-  const visualCar = view.visualCar = mode === 'playing' && !inspection ? driver.pose(accumulator / CONFIG.step) : car;
+  const visualCar = view.visualCar = mode === 'playing' && !inspection && !race?.complete ? driver.pose(accumulator / CONFIG.step) : car;
   if (!inspection && mode !== 'paused') animator.update(visualCar, lastInput, Math.max(dt, .001));
   // Conform the contact patch to road undulations independently of body roll.
   const coords = contact.geometry.attributes.position;
@@ -475,7 +564,7 @@ function updateVehicle(view: View, dt: number) {
     coords.setZ(i, height - origin.y - contact.position.y + .018);
   }
   coords.needsUpdate = true;
-  if (mode === 'playing' && !inspection) {
+  if (mode === 'playing' && !inspection && !race?.players[views.indexOf(view)].finished) {
     tracks.update(car);
     spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45, impact);
   }
@@ -483,7 +572,7 @@ function updateVehicle(view: View, dt: number) {
     // Animate the parked car without stepping the driving simulation.
     spray.idle(vehicle.root, dt);
     transmission.update(car, lastInput, dt);
-    audio.update(car, lastInput, transmission, 0);
+    audio.update(0,car, lastInput, transmission, 0);
   }
   if (view === first) handlingDebug?.update(car, lastInput, dt);
 }
@@ -550,11 +639,10 @@ function renderView(view: View, dt: number) {
 
   if (mode !== 'menu') {
     cluster.update(car, velocity, transmission, keyboard.drift.enabled, mode === 'playing' ? dt : 0);
-    if (mode === 'playing' && view === first) audio.update(car, lastInput, transmission, driver.shift, impact);
-    driver.shift = 0;
   }
+  const stopped = race?.complete || race?.resuming;
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
     : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
-  cinematic.render(speed(car), mode === 'playing' ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar);
+  cinematic.render(speed(car), mode === 'playing' && !stopped ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar);
 }
 requestAnimationFrame(frame);
