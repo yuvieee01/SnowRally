@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 // Original high-dynamic-range equirectangular winter sky, in linear radiance.
-export function createWinterLighting(renderer: THREE.WebGLRenderer) {
+export function createWinterLighting(renderer: THREE.WebGLRenderer, dusk=false) {
   const width = 512, height = 256;
   const data = new Uint16Array(width * height * 4);
   const horizon = new THREE.Color(0xe5cfc3), zenith = new THREE.Color(0x557fa5), lower = new THREE.Color(0xaec3d1);
+  if(dusk){ horizon.set(0x718dbb); zenith.set(0x12254b); lower.set(0x6780ad); }
   const sunDirection = new THREE.Vector3(-100, 65, 75).normalize();
+  if(dusk) sunDirection.set(-100,3,75).normalize();
   const direction = new THREE.Vector3(), color = new THREE.Color();
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const phi = ((x + 0.5) / width - 0.5) * Math.PI * 2;
@@ -15,17 +17,22 @@ export function createWinterLighting(renderer: THREE.WebGLRenderer) {
     if (direction.y >= 0) color.copy(horizon).lerp(zenith, Math.min(1, Math.pow(direction.y * 1.35, 0.7)));
     else color.copy(horizon).lerp(lower, Math.min(1, -direction.y * 4));
     const dot = Math.max(0, direction.dot(sunDirection));
-    const glow = Math.pow(dot, 26) * 0.8 + Math.pow(dot, 1700) * 15;
-    const cloud = direction.y > 0.04 ? Math.max(0, Math.sin(phi * 9 + Math.sin(latitude * 17)) * Math.sin(latitude * 52 + phi * 3)) * 0.055 : 0;
+    const glow = dusk ? .25 * Math.exp(-Math.abs(direction.y)*12) * (.3+.7*dot) : Math.pow(dot, 26) * 0.8 + Math.pow(dot, 1700) * 15;
+    const cloud = direction.y > 0.04 ? Math.max(0, Math.sin(phi * 9 + Math.sin(latitude * 17)) * Math.sin(latitude * 52 + phi * 3)) * (dusk?.022:.055) : 0;
     const i = (y * width + x) * 4;
     data[i] = THREE.DataUtils.toHalfFloat(color.r + glow + cloud);
-    data[i + 1] = THREE.DataUtils.toHalfFloat(color.g + glow * 0.79 + cloud);
-    data[i + 2] = THREE.DataUtils.toHalfFloat(color.b + glow * 0.56 + cloud);
+    data[i + 1] = THREE.DataUtils.toHalfFloat(color.g + glow * (dusk?.45:.79) + cloud);
+    data[i + 2] = THREE.DataUtils.toHalfFloat(color.b + glow * (dusk?.14:.56) + cloud);
     data[i + 3] = THREE.DataUtils.toHalfFloat(1);
   }
   const sky = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   sky.mapping = THREE.EquirectangularReflectionMapping;
   sky.colorSpace = THREE.LinearSRGBColorSpace;
+  if(dusk){
+    sky.magFilter=THREE.LinearFilter;
+    sky.minFilter=THREE.LinearFilter;
+    sky.wrapS=THREE.RepeatWrapping;
+  }
   sky.needsUpdate = true;
   const generator = new THREE.PMREMGenerator(renderer);
   const environment = generator.fromEquirectangular(sky);

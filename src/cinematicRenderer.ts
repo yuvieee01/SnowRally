@@ -109,7 +109,7 @@ export class CinematicRenderer {
     this.composer.setSize(width, height);
   }
   render(speed: number, blur: number, quality: Quality, root: THREE.Group, light: THREE.Vector3,
-    motion: { vx: number; vz: number; yawRate: number }) {
+    motion: { vx: number; vz: number; yawRate: number }, daylight=true) {
     const u = this.grade.uniforms, camera = this.camera;
     camera.updateMatrixWorld();
     root.updateMatrixWorld();
@@ -123,7 +123,7 @@ export class CinematicRenderer {
     this.eye.copy(light).transformDirection(camera.matrixWorldInverse);
     const visible = this.eye.z < -.1;
     this.eye.applyMatrix4(camera.projectionMatrix);
-    const inView = visible && Math.abs(this.eye.x) < 1 && Math.abs(this.eye.y) < 1;
+    const inView = daylight && visible && Math.abs(this.eye.x) < 1 && Math.abs(this.eye.y) < 1;
     u.sun.value.set(.5 + .5 * this.eye.x, .5 + .5 * this.eye.y, inView ? 1 : 0);
     this.composer.render();
   }

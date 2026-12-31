@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { isGuide, isTyping } from './input.ts';
 import { Driver, neutral } from './driver.ts';
+import { roadLights } from './roadLights.ts';
 import { turnBoards } from './turnBoards.ts';
 import { raceMarkers } from './raceMarkers.ts';
 import { Race } from './race.ts';
 import { raceDialogs, racingInfo, readSettings, updateRace } from './raceHud.ts';
-import { ghostFinish, secondVehicle } from './rallyModel.ts';
+import { introLength, locator, rivalLabel, shot } from './raceView.ts';
+import { paddock, names } from './paddock.ts';
+import { paintSelector, ghostFinish, secondVehicle } from './rallyModel.ts';
 import { RallyAudio, defaults, type Channel } from './audio.ts';
 import { hudMarkup, secondHud, createHud, icon } from './hud.ts';
 import { roadHeight } from './terrain.ts';
@@ -58,7 +61,8 @@ app.innerHTML = `
     <div class="dialog-head"><span class="eyebrow">SR / SOUND</span>${restoreButton('audio')}<button id="close-audio" aria-label="Close audio settings">×</button></div>
     <h2>Audio settings</h2>
     ${channels.map((k,i)=>`<label class="mix">${labels[i]}<input id="mix-${k}" type="range" min="0" max="100"><output></output></label>`).join('')}
-    <p class="credit">Goliath by <a href="https://www.scottbuckley.com.au/library/goliath/" target="_blank" rel="noopener">Scott Buckley</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
+    <p class="credit">Goliath by <a href="https://www.scottbuckley.com.au/library/goliath/" target="_blank" rel="noopener">Scott Buckley</a> · <a href="https://www.scottbuckley.com.au/library/simulacra/" target="_blank" rel="noopener">Simulacra by Scott Buckley</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
+    <button class="secondary" id="toggle-music"></button>
     <button class="secondary" id="mute" aria-pressed="false"></button>
   </dialog>
   <dialog id="dialog">
@@ -105,6 +109,9 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const menu = el('menu'), hud = el('hud'), guide = el<HTMLDialogElement>('dialog'), pauseDialog = el<HTMLDialogElement>('pause-dialog');
 let mode: 'menu' | 'playing' | 'paused' = 'menu';
 let split = false;
+let intro=0;
+const broadcast=el('broadcast');
+const maps=Array.from(document.querySelectorAll<HTMLCanvasElement>('.locator')).map(locator);
 let race: Race | undefined;
 let direction: 1 | -1 = 1;
 let front = Math.random() < .5 ? 0 : 1;
@@ -133,9 +140,11 @@ renderer.toneMappingExposure = 1.05;
 el('viewport').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const world = createWorld(scene, renderer);
+const roadside=roadLights(scene);
 const markers = raceMarkers();
 const boards = turnBoards();
 scene.add(markers.group,boards.group);
+const labels3d=[rivalLabel(scene,0),rivalLabel(scene,1)];
 const soloGraphics = loadGraphics();
 let graphics = soloGraphics;
 const contactMaterial = new THREE.MeshBasicMaterial({
@@ -153,9 +162,18 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
   scene.add(vehicle.root, tracks.mesh, spray.mesh);
   const camera = new THREE.PerspectiveCamera(58, 1, .15, 1800);
   const driver = new Driver();
+  // Do not hide the root. Removing its spotlights changes the shader variant
+  // on every lit material for the first time right at the finish line.
+  const bodyParts=vehicle.root.children.filter(o=>!headlights.lights.some(l=>o===l || o===l.target));
+  function isolate(hidden:boolean) {
+    for(const part of bodyParts) part.visible=!hidden;
+    spray.mesh.visible=!hidden;
+    tracks.mesh.visible=!hidden;
+    headlights.isolate(hidden);
+  }
   return {
-    ghost: ghostFinish(vehicle), vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
-    animator: new VehicleAnimator(vehicle), cluster: createHud(prefix),
+    paint: paintSelector(vehicle), ghost: ghostFinish(vehicle), vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
+    isolate, animator: new VehicleAnimator(vehicle), cluster: createHud(prefix),
     cinematic: new CinematicRenderer(renderer, scene, camera),
     snapCamera: true, cameraYaw: 0,
   };
@@ -163,6 +181,7 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
 type View = ReturnType<typeof makeView>;
 const first = makeView(createVehicle());
 const views = [first];
+lighting(world.initial);
 const { vehicle, tracks, spray } = first;
 const soloHint = el('driving-hint').innerHTML;
 const rightHud = el('right-hud');
@@ -267,14 +286,14 @@ function resetView(view: View) {
   audio.reset(views.indexOf(view));
 }
 function setMode(next: typeof mode, fresh = false) {
-  if (race && !fresh && mode === 'paused' && next === 'playing') {
+  if (race && !intro && !fresh && mode === 'paused' && next === 'playing') {
     race.resume();
     audio.signal(3);
   }
   mode = next;
   syncAudio();
   for (const view of views) {
-    view.driver.keyboard.setEnabled(next === 'playing' && !race?.players[views.indexOf(view)].finished);
+    view.driver.keyboard.setEnabled(!intro && next === 'playing' && !race?.players[views.indexOf(view)].finished);
     view.driver.input = neutral;
   }
   document.querySelectorAll('.driving-hint').forEach(hint => {
@@ -300,6 +319,7 @@ function initialCar() {
 function configureSplit(active: boolean) {
   if (split === active) return;
   split = active;
+  boards.raceOnly(active);
   audio.route(active);
   markers.group.visible = active;
   if (active) views.push(makeView(secondVehicle(vehicle), 'p2-'));
@@ -319,13 +339,55 @@ function configureSplit(active: boolean) {
 const setup = el<HTMLDialogElement>('race-setup');
 const confirmation = el<HTMLDialogElement>('confirm-race');
 const result = el<HTMLDialogElement>('race-end');
+function lighting(on:boolean){
+  world.setEvening(on);
+  roadside.group.visible=on;
+  if(!on) boards.illuminate([]);
+  for(const view of views) {
+    view.vehicle.lamp.emissiveIntensity = on ? 4 : 0;
+    view.headlights.setEvening(on);
+  }
+}
+const lightChoice=setup.querySelector<HTMLInputElement>('[value="Evening"]')!;
+setup.querySelector('form')!.onchange=()=>lighting(lightChoice.checked);
+const openDrivers = paddock(setup, picks=>{
+  if(!picks) {
+    boards.orient(1);
+    lighting(world.initial);
+    first.paint(-1);
+    configureSplit(false);
+    first.driver.start('solo');
+    resetView(first);
+    return;
+  }
+  if(!split) {
+    configureSplit(true);
+    views.forEach((v,i)=>{
+      v.driver.start(i?'arrows':'wasd',Object.assign(createCar(),spawnAt(i?.38:0)));
+      resetView(v);
+    });
+    boards.orient(direction);
+    lighting(lightChoice.checked);
+    markers.group.visible=false;
+  }
+  views.forEach((v,i)=>v.paint(picks[i]));
+},()=>audio.click());
+setup.onclose=()=>{
+  document.body.classList.remove('setting');
+  if(!race) audio.soundtrack(false);
+};
 function openSetup() {
+  audio.soundtrack(true);
   direction = Math.random() < .5 ? 1 : -1;
   el('direction').textContent = direction === 1 ? 'Clockwise' : 'Anticlockwise';
-  setup.showModal();
+  document.body.classList.add('setting');
+  openDrivers();
 }
 function restart() {
   clearInteraction();
+  hud.classList.remove('won');
+  rightHud.classList.remove('won');
+  markers.group.visible=split;
   if (split) {
     race = new Race(views.map(v=>v.driver), readSettings(setup.querySelector('form')!), direction, front);
   } else first.driver.start('solo',initialCar());
@@ -333,12 +395,40 @@ function restart() {
   accumulator = 0;
   setMode('playing', true);
   boards.orient(race?.direction ?? 1);
-  if (race) { audio.route(true); audio.signal(3); }
+  if (race) {
+    intro=introLength;
+    broadcast.hidden=false;
+    broadcast.querySelector('span')!.textContent=race.label+'   /   '+race.settings.laps+' LAP'+(race.settings.laps===1?'':'S');
+    document.body.classList.add('introducing');
+    for(const view of views) view.driver.keyboard.setEnabled(false);
+    syncAudio();
+  }
 }
+function endIntro(){
+  if(!intro || mode!=='playing') return;
+  intro=0;
+  broadcast.hidden=true;
+  document.body.classList.remove('introducing');
+  for(const view of views){
+    view.driver.keyboard.setEnabled(true);
+    view.cluster.showGuide();
+    view.spray.clear();
+  }
+  syncAudio();
+  audio.signal(3);
+}
+el('skip').onclick=endIntro;
+window.addEventListener('keydown',e=>{
+  if(intro && mode==='playing' && e.code==='Space' && !e.repeat){
+    e.preventDefault();
+    endIntro();
+  }
+});
 el('drive').onclick = restart;
 el('duel').onclick = openSetup;
 el('start-race').onclick = e => {
   e.preventDefault();
+  if(!setup.open || race) return;
   setup.close();
   front = 1-front;
   configureSplit(true);
@@ -370,11 +460,18 @@ function showAudio() {
     slider.value = String(Math.round(audio.mix[key]*100));
     slider.nextElementSibling!.textContent = slider.value+'%';
   }
+  el('toggle-music').textContent=audio.mix.musicOff?'Music off':'Music on';
+  el('toggle-music').setAttribute('aria-pressed',String(!audio.mix.musicOff));
   showMute();
 }
+el('toggle-music').onclick=()=>{
+  audio.mix.musicOff=!audio.mix.musicOff;
+  audio.apply();
+  showAudio();
+};
 showAudio();
 el('restore-audio').onclick = () => {
-  Object.assign(audio.mix, defaults, { muted: false });
+  Object.assign(audio.mix, defaults, { muted: false, musicOff:false });
   audio.apply();
   showAudio();
 };
@@ -412,14 +509,20 @@ el('close-guide').onclick = () => guide.close();
 el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
 function leave(setupAgain = false) {
+  intro=0; broadcast.hidden=true;document.body.classList.remove('introducing');
   result.close();
   setMode('menu');
   clearInteraction();
+  hud.classList.remove('won');
+  rightHud.classList.remove('won');
+  first.paint(-1);
   configureSplit(false);
+  lighting(world.initial);
   boards.orient(1);
   first.driver.start('solo');
   resetView(first);
   if (setupAgain) openSetup();
+  else audio.soundtrack(false);
 }
 function confirmAction(title: string, action: () => void) {
   if (!race) return action();
@@ -448,7 +551,9 @@ window.addEventListener('keydown', e => {
 // Without this the car keeps driving with its keys released after switching windows.
 function pauseWhenAway() { if (mode === 'playing' && !inspection && !race?.complete) setMode('paused'); }
 function syncAudio() {
-  audio.setMode(race?.complete || race?.resuming ? 'paused' : mode, !document.hidden && document.hasFocus());
+  audio.route(split, intro > 0, race?.players);
+  audio.setMode(race?.resuming ? 'paused' : mode, !document.hidden && document.hasFocus(),
+    intro > 0 || !!race?.players.some(p=>p.finished));
 }
 function onFocusChange() {
   if (document.hidden || !document.hasFocus()) pauseWhenAway();
@@ -469,7 +574,15 @@ function frame(now: number) {
   const rawDt = last ? (now - last) / 1000 : 0;
   let dt = Math.min(rawDt, CONFIG.maxFrame);
   last = now;
-  if (mode === 'playing' && !inspection && !race?.complete) {
+  if (intro && mode==='playing') {
+    accumulator=0;
+    if(intro<=dt) endIntro();
+    else intro-=dt;
+    for(const [i,v] of views.entries()){
+      v.driver.box.update(v.driver.car,neutral,dt);
+      audio.update(i,v.driver.car,neutral,v.driver.box,0);
+    }
+  } else if (mode === 'playing' && !inspection) {
     accumulator += dt;
     impact = 0;
     if (split) dt = 0;
@@ -479,10 +592,20 @@ function frame(now: number) {
         if (first.driver.tick()) resetView(first);
         continue;
       }
+      if (race.complete) {
+        shakeTime = Math.max(0, shakeTime - CONFIG.step);
+        dt += CONFIG.step;
+        race.step();
+        continue;
+      }
       const count = race.count, interaction = race.interaction;
       if (!race.resuming) dt += CONFIG.step;
       if (!count) shakeTime = Math.max(0, shakeTime - CONFIG.step);
+      const hadWinner=Number.isFinite(race.deadline);
       const hit = race.step();
+      const firstFinish = !hadWinner && Number.isFinite(race.deadline);
+      if (firstFinish) audio.flag();
+      if (firstFinish || race.complete) syncAudio();
       if (race.count !== count) {
         audio.signal(race.count);
         if (!race.count) syncAudio();
@@ -493,20 +616,15 @@ function frame(now: number) {
         shakeTime = .22;
       }
       for (const [i, view] of views.entries()) {
-        if (interaction.recovered[i]) resetView(view);
+        if (interaction.recovered[i]) { resetView(view); audio.rejoin(i); }
         view.ghost(interaction.ghost[i] > 0 && !race.players[i].finished);
-        if (race.players[i].finished && view.vehicle.root.visible) {
-          view.vehicle.root.visible = false;
-          view.spray.clear();
-        }
       }
-      if (race.complete) break;
     }
     if (impact) audio.collision(impact);
     for (const [i,{driver}] of views.entries()) {
       if (driver.wallHit) audio.wall(i,driver.wallHit);
       if (!race?.resuming) {
-        audio.update(i,driver.car,driver.input,driver.box,driver.shift);
+        audio.update(i,driver.car,driver.input,driver.box,driver.shift,race?.players[i].finished);
       }
       driver.wallHit = driver.shift = 0;
     }
@@ -514,7 +632,10 @@ function frame(now: number) {
 
   // Update both cars before either camera can see them.
   for (const view of views) updateVehicle(view, dt);
-  if (world.evening) boards.illuminate(views.filter((_,i)=>!race?.players[i].finished).map(v=>v.headlights.light));
+  if (world.evening) {
+
+    if (!Number.isFinite(race?.deadline)) boards.illuminate(views.flatMap(v=>v.headlights.lights));
+  }
   const width = window.innerWidth / views.length;
   if (split) renderer.setScissorTest(true);
   // Offscreen composer passes own their whole targets. Scissor the final canvas pass.
@@ -523,22 +644,29 @@ function frame(now: number) {
       renderer.setViewport(index * width, 0, width, window.innerHeight);
       renderer.setScissor(index * width, 0, width, window.innerHeight);
     }
-    // Keep the finisher in their own view only, clear of the second driver.
-    if (race?.players[index].finished) view.vehicle.root.visible = true;
     if (race) {
+      markers.group.visible=!intro;
       const player = race.players[index];
+      if(!intro && !player.finished) maps[index](race,mode==='playing'?dt:0);
       markers.showGate(player.finished ? null : player.next || (player.missed ? 0 : 1),race.direction,view.vehicle.root.position);
     }
+    const separate=Number.isFinite(race?.deadline);
+    const rival=views[1-index];
+    if(separate) {
+      rival.isolate(true);
+      if(world.evening) boards.illuminate(view.headlights.lights);
+    }
     renderView(view, dt);
-    if (race?.players[index].finished) view.vehicle.root.visible = false;
+    if(separate) rival.isolate(false);
+    if(race) labels3d[index].hide();
   }
   if (split) {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   }
-  if (race && !result.open) {
+  if (race && !result.open && !intro) {
     updateRace(race);
-    if (race.complete) audio.setMode('paused',document.hasFocus());
+
   }
   stats?.update(renderer, rawDt, performance.now() - cpuStart);
   requestAnimationFrame(frame);
@@ -552,7 +680,7 @@ function updateVehicle(view: View, dt: number) {
   }
   if (inspection) driver.car = inspection.update(dt);
   const { car, input: lastInput, box: transmission } = driver;
-  const visualCar = view.visualCar = mode === 'playing' && !inspection && !race?.complete ? driver.pose(accumulator / CONFIG.step) : car;
+  const visualCar = view.visualCar = mode === 'playing' && !inspection ? driver.pose(accumulator / CONFIG.step) : car;
   if (!inspection && mode !== 'paused') animator.update(visualCar, lastInput, Math.max(dt, .001));
   // Conform the contact patch to road undulations independently of body roll.
   const coords = contact.geometry.attributes.position;
@@ -564,7 +692,8 @@ function updateVehicle(view: View, dt: number) {
     coords.setZ(i, height - origin.y - contact.position.y + .018);
   }
   coords.needsUpdate = true;
-  if (mode === 'playing' && !inspection && !race?.players[views.indexOf(view)].finished) {
+  if (intro && mode==='playing') spray.idle(vehicle.root,dt);
+  else if (mode === 'playing' && !inspection) {
     tracks.update(car);
     spray.update(car, lastInput, dt, graphics.quality === 'high' ? 1 : graphics.quality === 'medium' ? 0.75 : 0.45, impact);
   }
@@ -572,7 +701,7 @@ function updateVehicle(view: View, dt: number) {
     // Animate the parked car without stepping the driving simulation.
     spray.idle(vehicle.root, dt);
     transmission.update(car, lastInput, dt);
-    audio.update(0,car, lastInput, transmission, 0);
+    audio.update(views.indexOf(view),car, lastInput, transmission, 0);
   }
   if (view === first) handlingDebug?.update(car, lastInput, dt);
 }
@@ -619,6 +748,17 @@ function renderView(view: View, dt: number) {
     camera.position.set(car.x + 5 * c + rear * s, 2.8 + vehicle.root.position.y, car.z - 5 * s + rear * c);
     target.set(car.x, 0.9 + vehicle.root.position.y, car.z);
   }
+  if (split && mode === 'menu') {
+    const angle = car.yaw + (view===first ? 1 : -1)*(.94+.16*Math.sin(performance.now()*.00048));
+    const p = vehicle.root.position;
+    camera.position.set(p.x+6.15*Math.sin(angle),p.y+2.28,p.z+6.15*Math.cos(angle));
+    target.copy(p); target.y+=.67;
+  }
+  const index=views.indexOf(view);
+  const player=race?.players[index];
+  const tracking=player?.finished;
+  const blend=intro || tracking ? shot(camera,target,visualCar,vehicle.root.position.y,index,intro,
+    tracking ? race!.shotTime(index) : 0) : 0;
   look.copy(target);
   if (shakeTime > 0) {
     const kick = (.022 + .096 * shake) * (shakeTime / .22) ** 2;
@@ -631,18 +771,22 @@ function renderView(view: View, dt: number) {
     : mode === 'menu' ? THREE.MathUtils.clamp(59 / camera.aspect, 39, 78) : 48 + Math.min(4, velocity * .1);
   // Preserve room for the instruments on narrow half-width views.
   if (split) camera.fov += THREE.MathUtils.clamp(10 / camera.aspect, 6, 17);
+  if(split && mode === 'menu') camera.fov = 2*Math.atan(.51/camera.aspect)*180/Math.PI;
+  camera.fov += (2*Math.atan(.53/camera.aspect)*180/Math.PI-camera.fov)*blend;
   camera.updateProjectionMatrix();
+  if(race) labels3d[index].update(camera,views[1-index].visualCar,names[1-index],dt,!intro&&!tracking&&!race.players[1-index].finished);
   view.snapCamera = snapCamera;
   view.cameraYaw = cameraYaw;
+  if(world.evening) roadside.update(camera.position);
   world.forest(camera.position.x, camera.position.z, graphics.quality);
   world.focus(lakeInspection ? 0 : car.x + fx * 10, lakeInspection ? 0 : car.z + fz * 10);
 
-  if (mode !== 'menu') {
+  if (mode !== 'menu' && !tracking) {
     cluster.update(car, velocity, transmission, keyboard.drift.enabled, mode === 'playing' ? dt : 0);
   }
   const stopped = race?.complete || race?.resuming;
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
     : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
-  cinematic.render(speed(car), mode === 'playing' && !stopped ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar);
+  cinematic.render(speed(car), mode === 'playing' && !stopped && !tracking ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar, !world.evening);
 }
 requestAnimationFrame(frame);

@@ -11,7 +11,7 @@ export type WheelRig = {
   front: boolean;
   spin: number;
 };
-export type VehicleRig = { root: THREE.Group; suspension: THREE.Group; wheels: WheelRig[]; brake: THREE.MeshStandardMaterial };
+export type VehicleRig = { root: THREE.Group; suspension: THREE.Group; wheels: WheelRig[]; lamp: THREE.MeshStandardMaterial; brake: THREE.MeshStandardMaterial };
 const approach = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 export class VehicleAnimator {
   private lastForward = 0;

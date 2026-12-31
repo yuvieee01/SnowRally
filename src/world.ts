@@ -8,12 +8,12 @@ export { createVehicle } from './rallyModel.ts';
 export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
 
   const query = new URLSearchParams(location.search);
-  const evening = query.get('light') === 'evening' || (import.meta.env.DEV && (query.has('night') || query.has('grazing')));
+  const initial = query.get('light') === 'evening' || (import.meta.env.DEV && (query.has('night') || query.has('grazing')));
   const lighting = createWinterLighting(renderer);
   scene.background = lighting.sky;
   scene.environment = lighting.environment;
   scene.environmentIntensity = 0.55;
-  scene.fog = new THREE.FogExp2(0xc8d2d9, evening ? .0029 : .0067);
+  scene.fog = new THREE.FogExp2(0xc8d2d9, .0067);
 
   const ground = buildLandscape(scene);
   const forest = plantForest(scene, ground);
@@ -33,7 +33,10 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun, sun.target);
   const offset = sun.position.clone();
-  const ready = evening ? Promise.resolve(false) : daylight(scene, renderer, sun).then(ok => {
+  let evening=false;
+  let dusk: ReturnType<typeof createWinterLighting> | undefined;
+  // Save the fully resolved daylight state, including the HDR panorama rotation.
+  const ready = daylight(scene, renderer, sun).then(ok => {
     if (ok) {
       offset.copy(sun.position);
       sun.color.set(0xffebcd);
@@ -44,6 +47,27 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
       scene.environmentIntensity = .46;
       scene.backgroundIntensity = 1.65;
     }
+    const background=scene.background, environment=scene.environment;
+    const rotation=scene.backgroundRotation.clone(), dayOffset=offset.clone();
+    const daySun=sun.color.clone(),daySky=hemi.color.clone(),dayGround=hemi.groundColor.clone();
+    const ambient=hemi.intensity, direct=sun.intensity, sky=scene.backgroundIntensity, env=scene.environmentIntensity;
+    apply=(on:boolean)=>{
+      if(on) dusk ??= createWinterLighting(renderer,true);
+      scene.background=on ? dusk!.sky : background;
+      scene.environment=on ? dusk!.environment : environment;
+      scene.backgroundRotation.copy(rotation);
+      if(on) scene.backgroundRotation.set(0,0,0);
+      scene.environmentRotation.copy(scene.backgroundRotation);
+      scene.backgroundIntensity=on?.74:sky;
+      scene.environmentIntensity=on?.43:env;
+      scene.fog=new THREE.FogExp2(on?0x546e90:0xc8d2d9,on?.008:.0067);
+      if(on) offset.set(-100,33,75); else offset.copy(dayOffset);
+      sun.color.copy(daySun);hemi.color.copy(daySky);hemi.groundColor.copy(dayGround);
+      if(on){sun.color.set(0x92baff);hemi.color.set(0xaccaff);hemi.groundColor.set(0x51698a);}
+      sun.intensity=on?1.62:direct;
+      hemi.intensity=on?.86:ambient;
+    };
+    if(evening) apply(true);
     return ok;
   });
   if (import.meta.env.DEV && query.has('grazing')) offset.y = 15;
@@ -59,5 +83,12 @@ export function createWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     }
     sun.position.copy(target).add(offset);
   }
-  return { evening, sun, pond, forest, ready, focus, offset };
+  let apply=(on:boolean)=>{};
+  function setEvening(on:boolean) {
+    if(evening===on) return;
+    evening=on;
+    apply(on);
+  }
+  setEvening(initial);
+  return { get evening(){return evening;}, initial, setEvening, sun, pond, forest, ready, focus, offset };
 }

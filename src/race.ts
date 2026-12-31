@@ -31,6 +31,12 @@ export class Race {
   grid = 3*hz;
   resuming = false;
   ticks = 0;
+  // The broadcast clock runs after classification without extending race time.
+  private broadcastTicks = 0;
+  shotTime(i:number) {
+    const p=this.players[i];
+    return this.broadcastTicks*CONFIG.step + (p.finish === undefined ? 0 : this.time-p.finish);
+  }
   deadline = Infinity;
   go = 0;
   launched = false;
@@ -67,7 +73,11 @@ export class Race {
   }
 
   step() {
-    if (this.complete) return 0;
+    if (this.complete) {
+      this.broadcastTicks++;
+      for (const driver of this.drivers) finishDrive(driver,this.direction);
+      return 0;
+    }
     this.launched = false;
     const pair = this.interaction;
     pair.recovered.fill(false);
@@ -134,8 +144,12 @@ export class Race {
     for (const [i,p] of this.players.entries()) {
       if (!p.finished && this.time >= this.deadline) {
         p.dnf = true;
-        this.drivers[i].keyboard.setEnabled(false);
-        this.drivers[i].input = neutral;
+        const driver=this.drivers[i];
+        driver.keyboard.setEnabled(false);
+        driver.keyboard.drift.reset();
+        driver.input=neutral;
+        driver.car.boosting=driver.car.boostHeld=driver.car.drift=false;
+        driver.car.driftSide=0;
       }
     }
     // Compare both swept times before awarding a same-tick finish. Exact ties go to P1.

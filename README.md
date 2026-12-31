@@ -19,9 +19,13 @@ Open the URL printed by Vite.
 
 ## Head-to-Head
 
-Choose **Head-to-Head** to race a friend on one keyboard with separate chase cameras. Pick **1, 2, 3, 5 or 10 laps** and choose whether to allow contact, damage, nitro and catch-up assistance. The game picks clockwise or anticlockwise for both drivers.
+Choose **Head-to-Head** to race a friend on one keyboard with separate chase cameras. Enter your names and pick a livery for each car. Use **A / D** and **← / →** to browse, then **F** and **Enter** to ready up. Matching colours are welcome.
 
-Time a fresh press of **W** or **↑** just as **GO** appears for a free nitro launch. Drive through the glowing blue checkpoints and cross the black-and-white grid to complete each lap. Checkpoints reach both snowbanks. Follow the chevrons through bends and listen for each car on its side of the stereo mix. The winner’s car keeps driving automatically while the other driver has up to 30 seconds to cross the line. The winner’s time is locked.
+Choose daylight or evening in Snowy Pine Forest. Pick **1, 2, 3, 5 or 10 laps** and choose whether to allow contact, damage, nitro and catch-up assistance. The game picks clockwise or anticlockwise for both drivers.
+
+Press **Space** to skip the introduction. Follow your rotating map and look for the other driver’s name above their car. Orange identifies P1 and cyan identifies P2.
+
+Time a fresh press of **W** or **↑** just as **GO** appears for a free nitro launch. Drive through the glowing blue checkpoints and cross the black-and-white grid to complete each lap. Checkpoints reach both snowbanks. Follow the chevrons through bends and listen for each car on its side of the stereo mix. The winner’s car keeps driving automatically while the other driver has up to 30 seconds to cross the line. Both cars keep driving under independent cameras behind the results until you start another race or leave. Times and scores stay locked.
 
 A manual recovery costs a quarter of your remaining boost. Automatic recovery keeps it all. Both keep your XP. A translucent car can drive through its opponent for at least two seconds and becomes solid again once clear.
 
@@ -69,7 +73,7 @@ For evening light, add `?light=evening` to the game URL. For the wider chase vie
 
 ## Music
 
-[Goliath](https://www.scottbuckley.com.au/library/goliath/) by Scott Buckley starts on your first main-menu interaction and continues through driving. Pausing lowers the music temporarily. [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) by Scott Buckley is held in reserve. Both tracks are supplied unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[Goliath](https://www.scottbuckley.com.au/library/goliath/) by Scott Buckley starts on your first main-menu interaction and continues through Solo Drive. Pausing lowers the music temporarily. [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) by Scott Buckley plays throughout Head-to-Head. Both tracks are supplied unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Development
 

@@ -30,3 +30,38 @@ test('the chevron reverses with travel, and only nearby forward headlight beams 
   assert.equal(shine(-1,10),0);
   assert.equal(shine(1,40),0);
 });
+
+test('cinematics lift the selected music level once and respect pause', async () => {
+  const { defaults, soundtrackLevel } = await import('../src/audio.ts');
+  assert.equal(defaults.music, .5);
+  assert.equal(defaults.music * soundtrackLevel('playing', true), .625);
+  assert.equal(soundtrackLevel('playing', false), 1);
+  assert.equal(soundtrackLevel('menu', true), 1);
+  assert.equal(soundtrackLevel('paused', true), .3);
+});
+
+test('paired lights keep both shader slots during viewport isolation', async () => {
+  const { Group } = await import('three');
+  const { addHeadlights } = await import('../src/environmentEffects.ts');
+  const root = new Group();
+  const pair = addHeadlights(root);
+  pair.setEvening(true);
+  assert.equal(pair.lights.length, 2);
+  assert.equal(pair.beams.children.length, 2);
+  for (const [i, light] of pair.lights.entries()) {
+    assert.ok(light.position.equals(pair.beams.children[i].position));
+    assert.ok(light.target.position.z > light.position.z);
+    assert.ok((i ? 1 : -1) * light.position.x > .6);
+  }
+  pair.isolate(true);
+  assert.ok(!pair.beams.visible && pair.lights.every(l=>l.visible && l.parent===root && !l.intensity));
+  pair.isolate(false);
+  assert.ok(pair.beams.visible && pair.lights.every(l=>l.intensity===185));
+  pair.setEvening(false);
+  pair.isolate(true);
+  pair.isolate(false);
+  assert.ok(!pair.beams.visible && pair.lights.every(l=>!l.visible && l.intensity===0));
+  pair.setEvening(true);
+  assert.ok(pair.beams.visible && pair.lights.every(l=>l.visible && l.intensity===185));
+  pair.dispose();
+});

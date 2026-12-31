@@ -245,7 +245,7 @@ for (const direction of [1,-1] as const) for (const i of [0,1]) {
     assert.deepEqual([car.charge,car.xp,car.damage],[reserve,42,12]);
     assert.ok(!race.complete);
     run(1);assert.ok(race.players[1-i].dnf);
-    const end={...car};run(100);assert.deepEqual(car,end);
+    const end={...car};run(100);assert.ok(Math.hypot(end.x-car.x,end.z-car.z)>10);
   });
 }
 
@@ -260,3 +260,40 @@ test('automatic driver cannot change the other player’s recovery lane',()=>{
   assert.equal(b.x,150-1.72);
   assert.equal(race.interaction.ghost[1],240);
 });
+
+for(const dir of [1,-1] as const) for(const timeout of [true,false]){
+  test('live classification locks results and keeps both cars moving '+dir+' DNF '+timeout,()=>{
+    const {race,run,drivers,key}=setup(dir);
+    run(360);
+    const first=dir===1?0:1;
+    const cross=(i:number)=>{
+      race.players[i].next=gateCount;
+      Object.assign(drivers[i].car,{x:150,z:-.03*dir,vz:20*dir,yaw:dir===1?0:Math.PI});
+      run(1);
+    };
+    cross(first);
+    run(120);
+    const age=race.shotTime(first);
+    if(timeout) run(3480);
+    else cross(1-first);
+    assert.ok(race.complete);
+    assert.equal(race.players[1-first].dnf,timeout);
+    assert.equal(race.players[first].position,1);
+    const result=JSON.stringify(race.players), time=race.time;
+    const totals=()=>drivers.map(({car:c})=>[c.xp,c.charge,c.damage]);
+    const frozen=totals();
+    key('KeyR');key('Backspace');key('KeyE');key('Enter');
+    for(let j=0;j<75;j++){
+      run(120);
+      for(const {car} of drivers){
+        const r=nearest(car.x,car.z);
+        assert.ok(r.distance<13.1);
+        assert.ok(dir*(car.vx*r.direction.x+car.vz*r.direction.z)>3);
+      }
+    }
+    assert.equal(race.time,time);
+    assert.deepEqual(totals(),frozen);
+    assert.equal(JSON.stringify(race.players),result);
+    assert.ok(race.shotTime(first)>age+75 && race.shotTime(1-first)>=75);
+  });
+}

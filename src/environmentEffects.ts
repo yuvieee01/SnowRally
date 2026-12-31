@@ -142,29 +142,59 @@ export class SnowSpray {
 }
 
 export function addHeadlights(root: THREE.Group) {
-  const light = new THREE.SpotLight(0xffe4b6, 85, 25, Math.PI / 8, 0.7, 1.5);
-  light.position.set(0, 0.89, 2.26);
-  const target = new THREE.Object3D(); target.position.set(0, 0.1, 15);
-  root.add(light, target); light.target = target;
-  const beamMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    vertexShader: `varying vec3 n; varying vec3 eye; varying float along;
-      void main() { vec4 p = modelViewMatrix * vec4(position, 1.0);
-        n = normalize(normalMatrix * normal); eye = normalize(-p.xyz);
-        along = uv.y; gl_Position = projectionMatrix * p; }`,
-    fragmentShader: `varying vec3 n; varying vec3 eye; varying float along;
-      void main() { float edge = pow(abs(dot(normalize(n), normalize(eye))), 0.65);
-        float fade = sin(clamp(along, 0.0, 1.0) * 3.14159);
-        gl_FragColor = vec4(1.0, 0.78, 0.48, edge * fade * 0.026); }`,
-  });
+  const lights: THREE.SpotLight[] = [];
   const beams = new THREE.Group();
-  const beamGeometry = new THREE.CylinderGeometry(1.9, 0.06, 12, 20, 1, true);
-  for (const x of [-0.62, 0.62]) {
-    const beam = new THREE.Mesh(beamGeometry, beamMat);
-    beam.rotation.x = Math.PI / 2 + 0.055;
-    beam.position.set(x, 0.56, 8.24);
+  const strength = { value: .035 };
+  // Approximate illuminated mist with soft, tapered shells. Keep the dense
+  // core narrower than the road light so each lens reads separately.
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { strength },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 n, eye; varying float along;
+      void main() { vec4 p = modelViewMatrix * vec4(position, 1.0);
+        n = normalMatrix * normal; eye = -p.xyz;
+        along = uv.y; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform float strength; varying vec3 n, eye; varying float along;
+      void main() {
+        float edge = abs(dot(normalize(n), normalize(eye)));
+        float fade = smoothstep(0.,.025,along) * (1.-smoothstep(.02,1.,along));
+        gl_FragColor = vec4(1., .88, .68, strength * pow(edge, 4.) * fade * exp(-1.6*along)); }`,
+  });
+  const geometry = new THREE.CylinderGeometry(1.82, .105, 14, 32, 1, true);
+  geometry.scale(1,1,.62);
+  geometry.rotateX(Math.PI/2);
+  geometry.translate(0,0,7);
+  for (const side of [-1,1]) {
+    const light = new THREE.SpotLight(0xffe4b6, 42.5, 25, .32, .82, 1.5);
+    light.position.set(side*.702, .866, 2.25);
+    light.target.position.copy(light.position).add(new THREE.Vector3(side*1.25,-.92,14));
+    root.add(light, light.target);
+    lights.push(light);
+    const beam = new THREE.Mesh(geometry, beamMat);
+    beam.position.copy(light.position);
+    beam.lookAt(light.target.position);
     beams.add(beam);
   }
   root.add(beams);
-  return { light, beams, dispose() { beamGeometry.dispose(); beamMat.dispose(); light.dispose(); } };
+  let intensity = 0;
+  function setEvening(on:boolean) {
+    strength.value=on ? .135 : .035;
+    intensity=on ? 185 : 0;
+    beams.visible=on;
+    for(const light of lights){
+      light.visible=on;
+      light.intensity=intensity;
+      light.distance=on ? 48 : 25;
+      light.color.set(on ? 0xfff0d6 : 0xffe4b6);
+    }
+  }
+  function isolate(hidden:boolean) {
+    for (const light of lights) light.intensity = hidden ? 0 : intensity;
+    beams.visible = !hidden && intensity > 0;
+  }
+  setEvening(false);
+  return { lights, beams, setEvening, isolate, dispose() {
+    geometry.dispose(); beamMat.dispose();
+    for(const light of lights) light.dispose();
+  } };
 }

@@ -3,9 +3,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WHEEL_RADIUS, type VehicleRig, type WheelRig } from './vehicleAnimation.ts';
 
+import { liveries } from './grid.ts';
+
 type Point = [number, number, number];
 type Finish = T.MeshStandardMaterial;
-type Model = { body: T.Group; wheel: T.Group; brake: Finish };
+type Model = { body: T.Group; wheel: T.Group; lamp: Finish; brake: Finish };
 
 // Group clones share geometry and paint. Only the brake material changes per car.
 export function secondVehicle(source: VehicleRig) {
@@ -15,12 +17,12 @@ export function secondVehicle(source: VehicleRig) {
     if (child instanceof T.Mesh && child.material === source.brake) child.material = brake;
   });
   const wheel = source.wheels.find(w => w.x > 0)!.roller.children[0] as T.Group;
-  return adaptModel({ body, wheel, brake });
+  return adaptModel({ body, wheel, brake, lamp: source.lamp });
 }
 
 // The art is in metres, facing +Z. Separate suspension and axle transforms
 // keep authored meshes independent of all simulation and steering state.
-export function adaptModel({ body, wheel, brake }: Model): VehicleRig {
+export function adaptModel({ body, wheel, brake, lamp }: Model): VehicleRig {
   const root = new T.Group(), suspension = new T.Group();
   suspension.position.y = .75;
   body.position.y = -.75;
@@ -38,7 +40,7 @@ export function adaptModel({ body, wheel, brake }: Model): VehicleRig {
     root.add(pivot);
     wheels.push({ pivot, roller, x, z, front: z > 0, spin: 0 });
   }
-  return { root, suspension, wheels, brake };
+  return { root, suspension, wheels, brake, lamp };
 }
 
 // Batch the static parts of each moving assembly by surface finish.
@@ -72,7 +74,33 @@ function assembly() {
   return { add, box, rod, finish };
 }
 
-function livery(panel: 'side' | 'tail' | 'roof' | 'wing' | 'glass') {
+type Panel = 'side' | 'tail' | 'roof' | 'hood';
+const finishes = new WeakMap<Finish, Finish[]>();
+// Cache immutable variants per base material. Swap mesh references only.
+export function paintSelector(rig: VehicleRig) {
+  const panels: [T.Mesh, Finish][] = [];
+  rig.suspension.traverse(mesh => {
+    if (mesh instanceof T.Mesh && mesh.material.name.startsWith('sr:')) panels.push([mesh,mesh.material]);
+  });
+  return (index: number) => {
+    for (const [mesh,base] of panels) {
+      if (index < 0) { mesh.material = base; continue; }
+      const variants = finishes.get(base) ?? [];
+      if (!variants[index]) {
+        const mat = base.clone(), part = base.name.slice(3);
+        const [,body,accent] = liveries[index];
+        if (part === 'accent' || part === 'body') mat.color.set(part === 'accent' ? accent : body);
+        else { mat.color.set(0xffffff); mat.map = livery(part as Panel,index); }
+        if (index === 4) mat.metalness = .44;
+        variants[index] = mat;
+        finishes.set(base,variants);
+      }
+      mesh.material = variants[index];
+    }
+  };
+}
+
+function livery(panel: Panel | 'wing' | 'glass', index = -1) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -92,7 +120,75 @@ function livery(panel: 'side' | 'tail' | 'roof' | 'wing' | 'glass') {
   const slash = (x: number, w: number, c: string) => {
     ctx.save(); ctx.transform(1, 0, -.58, 1, 0, 0); rect(x, 0, w, 512, c); ctx.restore();
   };
-  if (panel === 'glass') {
+  if (index >= 0) {
+    const [name,base,accent,ink] = liveries[index];
+    const dark = '#0b1320';
+    const polygon = (color:string,...points:number[]) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for(let i=0;i<points.length;i+=2) ctx.lineTo(points[i],points[i+1]);
+      ctx.fill();
+    };
+    rect(0,0,1024,512,base);
+    if (panel === 'side') {
+      // Ice shards, flames, twin bands, a spear, pinstripes and polar ribbons.
+      switch(index) {
+        case 0:
+          polygon(ink,0,380,0,0,470,310,960,50,715,430);
+          for(let i=0;i<4;i++) polygon(accent,180*i,0,80+180*i,0,520+85*i,420);
+          break;
+        case 1:
+          polygon(accent,0,0,390,240,180,60,780,350,1024,50,1024,300,660,390,0,310);
+          polygon(ink,0,70,440,310,0,135);
+          break;
+        case 2:
+          slash(260,286,accent); slash(580,64,ink); slash(784,320,accent);
+          break;
+        case 3:
+          polygon(accent,0,0,1024,250,1024,330,600,260,740,390,0,240);
+          polygon(ink,0,260,0,200,580,380);
+          break;
+        case 4:
+          for(let j=0;j<6;j++) slash(190+44*j,32-j*5,accent);
+          rect(0,285,1024,12,ink);
+          break;
+        case 5:
+          for(let j=0;j<3;j++){
+            ctx.strokeStyle=[ink,accent,dark][j];ctx.lineWidth=48;
+            ctx.beginPath(); ctx.moveTo(0,48+j*55);
+            ctx.bezierCurveTo(390,620,680,20+j*50,1024,24+j*55);ctx.stroke();
+          }
+      }
+      rect(0,368,1024,144,dark); rect(0,353,1024,15,accent);
+      rect(437,76,250,208,dark);rect(442,80,240,11,accent);
+      label('SR',505,217,121,white,104);label('27',626,219,129,yellow,92);
+      label('WINTER SERIES',562,263,32,white);
+      label('N O R D    /    '+name.toUpperCase(),540,422,38,white,280);
+      for (const x of [401,707]) rect(x,0,3,478,'#161520a0');
+    } else if (panel === 'tail') {
+      for(const x of [0,1024]){
+        const sign = x ? -1 : 1;
+        polygon(accent,x,0,x+sign*450,0,x+sign*245,400,x,400);
+        polygon(ink,x,205,x+sign*372,435,x,435);
+      }
+      rect(0,345,1024,170,dark);rect(0,340,1024,12,accent);
+      label('N O R D',512,171,96,ink);
+      label(name.toUpperCase()+'   /   RACING',512,215,32,ink);
+      rect(355,248,314,80,dark);label('SR  •  027',512,310,58,white);
+      for(const x of [155,869]) label('POLAR  TYRES',x,405,30,white);
+    } else {
+      const x = [380,312,440,260,324,584][index];
+      const w = [150,260,138,278,56,192][index];
+      const skew = [210,-210,0,300,0,-120][index];
+      for(const [offset,width,color] of [[0,w,accent],[w+22,21,ink],[w+58,10,accent]] as const)
+        polygon(color,x+offset,0,x+offset+width,0,x+offset+width+skew,512,x+offset+skew,512);
+      if(panel==='roof'){
+        rect(367,95,290,322,dark);label('27',512,349,268,white,268);
+      } else {
+        rect(415,43,194,46,dark);label('N O R D',512,78,35,white);
+      }
+    }
+  } else if (panel === 'glass') {
     label('27', 512, 268, 186, yellow);
     label('A. HOLM   /   S. VIK', 512, 382, 66, white);
   } else if (panel === 'wing') {
@@ -174,6 +270,8 @@ export function createVehicle() {
   });
   const side = paint(0xffffff, livery('side')), tail = paint(0xffffff, livery('tail'));
   const red = paint(0xe62619), white = paint(0xeef2f5), roof = paint(0xffffff, livery('roof'));
+  const hood = white.clone();
+  for(const [part,mat] of Object.entries({side,tail,roof,hood,accent:red,body:white})) mat.name = 'sr:'+part;
   const trim = standard(0x10131c, .57), rubber = standard(0x1a1919, .93), metal = standard(0x90959c, .3, .78);
   const carbon = standard(0x161923, .38, .33), snow = standard(0xbdbbc0, .96);
   const wing = standard(0xffffff, .4, .24); wing.map = livery('wing');
@@ -220,7 +318,7 @@ export function createVehicle() {
     box(red, [s * 1.106, .277, 0], [.04, .038, 1.34]);
     box(trim, [s * .986, 1.013, -.317], [.05, .045, .196], .017);
   }
-  patch(white, 24, 42, (u, v) => {
+  patch(hood, 24, 42, (u, v) => {
     const z = 4.2 * v - 2.1, a = u * 2 - 1;
     return [a * (width(z) - .02), belt(z) + .058 * (1 - a ** 4), z];
   });
@@ -323,7 +421,7 @@ export function createVehicle() {
     rod(lamp, [s * .772, .548, 2.187], [s * .772, .548, 2.199], .077);
     box(carbon, [s * .64, 1.098, 1.515], [.275, .047, .414], .022, [.134, 0, 0]);
   }
-  return adaptModel({ body: finish(), wheel: winterWheel(), brake });
+  return adaptModel({ body: finish(), wheel: winterWheel(), brake, lamp });
 }
 
 // Paint is shared across cars. Swap only this rig's meshes during recovery.
