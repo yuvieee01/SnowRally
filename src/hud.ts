@@ -28,7 +28,7 @@ export const hudMarkup = `
 <div class="hud-status">${icon('M12 2v20M3 7l18 10M3 17L21 7M9 4l3 3 3-3M9 20l3-3 3 3')}<span id="surface"></span>
 <span id="damage">${icon('M2 9h3l3-3h7l3 3v2l4-2v9l-4-2v2H9l-4-4H2z M9 3h6M12 3v3')}<span id="wear"></span></span></div>
 <div class="driving-hint" id="driving-hint">
-  <kbd>WASD</kbd> or <kbd>↑ ← ↓ →</kbd> Drive &nbsp; <kbd>Shift</kbd> Toggle drift &nbsp; <kbd>E</kbd> Start / cancel boost &nbsp; <kbd>R</kbd> Reset
+  <kbd>WASD</kbd> or <kbd>↑ ← ↓ →</kbd> Drive &nbsp; <kbd>Shift</kbd> Toggle drift &nbsp; <kbd>E / Enter</kbd> Start / cancel boost &nbsp; <kbd>R</kbd> Reset
 </div>
 <div class="instrument">
   <div id="drift-indicator"></div><div id="xp"></div>

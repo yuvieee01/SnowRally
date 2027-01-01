@@ -14,15 +14,38 @@ export const launchWindowSeconds = .12;
 const launchWindow = Math.round(launchWindowSeconds*hz);
 const launchTicks = Math.round(.05*CONFIG.boostCapacity/24*hz);
 
-class Racer extends Progress {
-  metrics = new RaceMetrics();
-  result?: Standing;
-  nitro = true;
-  assist = 0;
+export class LaunchProgress extends Progress {
   pressed = false;
   burst = 0;
   perfect = 0;
   get launch() { return this.burst > 0; }
+
+  rev(driver:Driver, grid:number, locked=false){
+    const pressed=driver.keyboard.takeThrottlePress();
+    const input=driver.keyboard.gridInput();
+    if(locked) return;
+    if(pressed && grid<=launchWindow) this.pressed=true;
+    driver.keyboard.drift.reset();
+    driver.input={...neutral,accelerate:input.accelerate,brake:input.brake};
+    driver.box.load+=(Number(input.accelerate)-driver.box.load)*.08;
+    driver.box.rpm+=(980+driver.box.load*5400-driver.box.rpm)*.1;
+  }
+
+  tryLaunch(driver:Driver,ticks:number,allowed:boolean){
+    const edge=driver.keyboard.takeThrottlePress();
+    if(this.perfect) this.perfect--;
+    if(!allowed || this.perfect || ticks>launchWindow || !(edge || this.pressed)) return false;
+    this.burst=launchTicks;
+    this.perfect=hz*1.3;
+    return true;
+  }
+}
+
+class Racer extends LaunchProgress {
+  metrics = new RaceMetrics();
+  result?: Standing;
+  nitro = true;
+  assist = 0;
 }
 
 export class Race {
@@ -87,14 +110,7 @@ export class Race {
     pair.recovered.fill(false);
     if (this.grid) {
       this.drivers.forEach((d,i) => {
-        const pressed = d.keyboard.takeThrottlePress();
-        const input = d.keyboard.gridInput();
-        if (this.resuming || this.players[i].finished) return;
-        if (pressed && this.grid <= launchWindow) this.players[i].pressed = true;
-        d.keyboard.drift.reset();
-        d.input = {...neutral, accelerate:input.accelerate, brake:input.brake};
-        d.box.load += (Number(input.accelerate)-d.box.load)*.08;
-        d.box.rpm += (980 + d.box.load*5400 - d.box.rpm)*.1;
+        this.players[i].rev(d,this.grid,this.resuming || this.players[i].finished);
       });
       if (--this.grid === 0) {
         this.go = Math.round(.65*hz);
@@ -106,13 +122,7 @@ export class Race {
     this.players.forEach((p,i) => {
       const d = this.drivers[i];
       if (p.finished) return finishDrive(d, this.direction);
-      const edge = d.keyboard.takeThrottlePress();
-      if (p.perfect) p.perfect--;
-      if (this.allowLaunch && p.nitro && !p.perfect && this.ticks <= launchWindow && (edge || p.pressed)) {
-        this.launched = true;
-        p.burst = launchTicks;
-        p.perfect = hz*1.3;
-      }
+      if(p.tryLaunch(d,this.ticks,this.allowLaunch && p.nitro)) this.launched=true;
       d.car.safeT = p.safe;
       const gap = this.players[1-i].progress - p.progress;
       const eligible = this.settings.catchUp && !p.missed && !p.wrong && !pair.ghost[i] && gap > 10;

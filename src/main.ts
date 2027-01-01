@@ -1,3 +1,7 @@
+import { loadLook } from './soloLook.ts';
+import { nitroJets } from './nitro.ts';
+import { Solo } from './solo.ts';
+import { soloControls, soloDialogs } from './soloHud.ts';
 import * as THREE from 'three';
 import { CONFIG } from './config.ts';
 import { isGuide, isTyping } from './input.ts';
@@ -7,7 +11,7 @@ import { turnBoards } from './turnBoards.ts';
 import { raceMarkers } from './raceMarkers.ts';
 import { Race } from './race.ts';
 import { raceDialogs, racingInfo, readSettings, updateRace } from './raceHud.ts';
-import { introLength, locator, rivalLabel, shot } from './raceView.ts';
+import { introLength, locator, rivalLabel, shot, menuPose, menuFov, soloOpening } from './raceView.ts';
 import { paddock, names } from './paddock.ts';
 import { paintSelector, ghostFinish, secondVehicle } from './rallyModel.ts';
 import { RallyAudio, defaults, type Channel } from './audio.ts';
@@ -44,7 +48,7 @@ app.innerHTML = `
     <div class="eyebrow"><span class="line"></span> WINTER CIRCUIT / V1</div>
     <h1>SNOW<br><span>RALLY</span></h1>
     <p class="intro">Find your line through the winter forest.</p>
-    <button id="drive" class="primary"><span>Solo Drive</span><span class="arrow">↗</span></button>
+    <button id="drive" class="primary"><span>Against the Clock</span><span class="arrow">↗</span></button>
     <button id="duel" class="secondary"><span>HEAD-TO-HEAD</span><small>LOCAL • 2 PLAYERS</small></button>
     <button id="controls" class="secondary"><span class="key-icon">⌨</span> Driving controls</button>
     <button id="graphics" class="secondary">Graphics settings</button>
@@ -56,7 +60,7 @@ app.innerHTML = `
   <section id="right-hud" class="hud hidden" aria-label="Player 2 driving information">
     <div class="player-tag">P2 <span>ARROWS</span></div>${racingInfo}${secondHud}
   </section>
-  ${raceDialogs}
+  ${raceDialogs}${soloDialogs}
   <dialog id="audio-dialog">
     <div class="dialog-head"><span class="eyebrow">SR / SOUND</span>${restoreButton('audio')}<button id="close-audio" aria-label="Close audio settings">×</button></div>
     <h2>Audio settings</h2>
@@ -82,10 +86,10 @@ app.innerHTML = `
       <div><span>Show controls</span><kbd>/ or ?</kbd></div>
       <div><span>Accelerate</span><span><kbd>W</kbd> / <kbd>↑</kbd></span></div><div><span>Brake / reverse</span><span><kbd>S</kbd> / <kbd>↓</kbd></span></div>
       <div><span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></span></div>
-      <div><span>Toggle drift</span><kbd>Either Shift</kbd></div><div><span>Start / cancel boost</span><kbd>E</kbd></div>
+      <div><span>Toggle drift</span><kbd>Either Shift</kbd></div><div><span>Start / cancel boost</span><kbd>E / Enter</kbd></div>
       <div><span>Recover nearby</span><kbd>R</kbd></div><div><span>Master mute</span><kbd>M</kbd></div><div><span>Pause / resume</span><kbd>Esc</kbd></div>
     </div>
-    <p class="solo-controls">Use WASD and the arrow keys together or interchangeably. Tap either Shift to arm drifting. Steer at speed, then countersteer and centre to recover, or tap Shift again to cancel. Drift to earn XP and boost. Tap E to start boost and tap again to save the remaining charge. Ice reduces grip and braking.</p>
+    <p class="solo-controls">Use WASD and the arrow keys together or interchangeably. Press W or ↑ as GO appears for a Perfect Launch. Tap either Shift to arm drifting. Steer at speed, then countersteer and centre to recover, or tap Shift again to cancel. Drift to earn XP and boost. Tap E or Return/Enter to start boost and tap either key again to save the remaining charge. Ice reduces grip and braking.</p>
   </dialog>
   <dialog id="graphics-dialog">
     <div class="dialog-head"><span class="eyebrow">DISPLAY</span>${restoreButton('graphics')}<button id="close-graphics" aria-label="Close graphics settings">×</button></div>
@@ -112,11 +116,14 @@ let split = false;
 let intro=0;
 const broadcast=el('broadcast');
 const maps=Array.from(document.querySelectorAll<HTMLCanvasElement>('.locator')).map(locator);
+let solo: Solo | undefined;
 let race: Race | undefined;
 let direction: 1 | -1 = 1;
 let front = Math.random() < .5 ? 0 : 1;
 let impact = 0, shake = 0, shakeTime = 0;
 function clearInteraction() {
+  solo = undefined;
+  document.body.classList.remove('trial');
   race = undefined;
   impact = shake = shakeTime = 0;
   for (const view of views) view.ghost(false);
@@ -158,6 +165,7 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
   contact.rotation.x = -Math.PI / 2;
   contact.position.y = .075;
   vehicle.root.add(contact);
+  const jets=nitroJets(vehicle.root);
   const headlights = addHeadlights(vehicle.root);
   const tracks = new TireTracks(), spray = new SnowSpray();
   scene.add(vehicle.root, tracks.mesh, spray.mesh);
@@ -173,7 +181,7 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
     headlights.isolate(hidden);
   }
   return {
-    paint: paintSelector(vehicle), ghost: ghostFinish(vehicle), vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
+    jets, paint: paintSelector(vehicle), ghost: ghostFinish(vehicle), vehicle, headlights, tracks, spray, contact, camera, driver, visualCar: driver.car,
     isolate, animator: new VehicleAnimator(vehicle), cluster: createHud(prefix),
     cinematic: new CinematicRenderer(renderer, scene, camera),
     snapCamera: true, cameraYaw: 0,
@@ -183,7 +191,12 @@ type View = ReturnType<typeof makeView>;
 const first = makeView(createVehicle());
 const views = [first];
 const activeLights = [...first.headlights.lights];
-lighting(world.initial);
+const soloLook=loadLook(world.initial);
+function showSoloLook(){
+  first.paint(soloLook.paint);
+  lighting(soloLook.evening);
+}
+showSoloLook();
 const { vehicle, tracks, spray } = first;
 const soloHint = el('driving-hint').innerHTML;
 const rightHud = el('right-hud');
@@ -310,7 +323,7 @@ function setMode(next: typeof mode, fresh = false) {
   menu.classList.toggle('hidden', next !== 'menu');
   hud.classList.toggle('hidden', next === 'menu');
   document.body.classList.toggle('driving', next !== 'menu');
-  if (next === 'paused' && !pauseDialog.open) pauseDialog.showModal();
+  if (next === 'paused' && !solo?.progress.finished && !pauseDialog.open) pauseDialog.showModal();
   if (next !== 'paused' && pauseDialog.open) pauseDialog.close();
 }
 function initialCar() {
@@ -326,7 +339,11 @@ function configureSplit(active: boolean) {
   boards.raceOnly(active);
   audio.route(active);
   markers.group.visible = active;
-  if (active) views.push(makeView(secondVehicle(vehicle), 'p2-'));
+  if (active) {
+    // Clone factory materials, never the solo driver's selected finish.
+    first.paint(-1);
+    views.push(makeView(secondVehicle(vehicle), 'p2-'));
+  }
   else removeSecond();
   activeLights.length = 0;
   for (const view of views) activeLights.push(...view.headlights.lights);
@@ -360,9 +377,8 @@ let resumePreview=false;
 const openDrivers = paddock(setup, picks=>{
   if(!picks) {
     boards.orient(1);
-    lighting(world.initial);
-    first.paint(-1);
     configureSplit(false);
+    showSoloLook();
     first.driver.start('solo');
     resetView(first);
     return;
@@ -401,11 +417,25 @@ function restart() {
   markers.group.visible=split;
   if (split) {
     race = new Race(views.map(v=>v.driver), readSettings(setup.querySelector('form')!), direction, front);
-  } else first.driver.start('solo',initialCar());
+  } else if(inspection || lakeInspection || (import.meta.env.DEV && devQuery.has('handling-debug'))){
+    first.driver.start('solo',initialCar());
+  } else {
+    const {laps}=trial.options();
+    const {evening}=soloLook;
+    solo=new Solo(laps,evening,Math.random()<.5?1:-1);
+    showSoloLook();
+    const safeT=solo.progress.safe;
+    const car=Object.assign(createCar(),spawnAt(safeT),{safeT});
+    if(solo.direction<0) car.yaw+=Math.PI;
+    first.driver.start('solo',car);
+    boards.raceOnly(true);
+    markers.group.visible=true;
+    document.body.classList.add('trial');
+  }
   for (const view of views) resetView(view);
   accumulator = 0;
   setMode('playing', true);
-  boards.orient(race?.direction ?? 1);
+  boards.orient(race?.direction ?? solo?.direction ?? 1);
   if (race) {
     // Both rigs use the same shader variants. Warm the body and wheels
     // before the grid instead of linking new programs on the first reset.
@@ -416,9 +446,12 @@ function restart() {
     } finally {
       first.ghost(false);
     }
+  }
+  if(race || solo){
+    const laps=race?.settings.laps ?? solo!.laps;
     intro=introLength;
     broadcast.hidden=false;
-    broadcast.querySelector('span')!.textContent=race.label+'   /   '+race.settings.laps+' LAP'+(race.settings.laps===1?'':'S');
+    broadcast.querySelector('span')!.textContent=(race??solo!).label+'   /   '+laps+' LAP'+(laps===1?'':'S');
     document.body.classList.add('introducing');
     for(const view of views) view.driver.keyboard.setEnabled(false);
     syncAudio();
@@ -444,7 +477,8 @@ window.addEventListener('keydown',e=>{
     endIntro();
   }
 });
-el('drive').onclick = restart;
+const trial=soloControls(hud,soloLook,showSoloLook,restart,()=>leave());
+el('drive').onclick = inspection || lakeInspection || (import.meta.env.DEV && devQuery.has('handling-debug')) ? restart : trial.open;
 el('duel').onclick = () => openSetup();
 el('start-race').onclick = e => {
   e.preventDefault();
@@ -530,6 +564,10 @@ el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
 function leave(setupAgain = false, step=0) {
   intro=0; broadcast.hidden=true;document.body.classList.remove('introducing');
+  if(solo){
+    markers.group.visible=false;
+    boards.raceOnly(false);
+  }
   result.close();
   setMode('menu');
   clearInteraction();
@@ -540,9 +578,8 @@ function leave(setupAgain = false, step=0) {
     openSetup(step);
     return;
   }
-  first.paint(-1);
   configureSplit(false);
-  lighting(world.initial);
+  showSoloLook();
   boards.orient(1);
   first.driver.start('solo');
   resetView(first);
@@ -574,25 +611,26 @@ el('rematch').onclick = () => {
 };
 // P2's held boost key must not activate the focused rematch button.
 window.addEventListener('keydown', e=>{
-  if ((result.open || confirmation.open) && e.repeat && (e.key==='Enter'||e.code==='Space')) e.preventDefault();
+  if ((result.open || trial.end.open || confirmation.open) && e.repeat && (e.key==='Enter'||e.code==='Space')) e.preventDefault();
 },true);
 el('leave-race').onclick = () => leave();
 result.oncancel = e => e.preventDefault();
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.code !== 'Escape') return;
-  if (mode === 'menu' || confirmation.open || result.open || guide.open || graphicsDialog.open || audioDialog.open) return;
+  if (mode === 'menu' || confirmation.open || result.open || trial.end.open || guide.open || graphicsDialog.open || audioDialog.open) return;
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) setMode(mode === 'playing' ? 'paused' : 'playing');
 }, true);
 
 // Without this the car keeps driving with its keys released after switching windows.
-function pauseWhenAway() { if (mode === 'playing' && !inspection && !race?.complete) setMode('paused'); }
+function pauseWhenAway() { if (mode === 'playing' && !inspection && !race?.complete && !solo?.progress.finished) setMode('paused'); }
 function syncAudio() {
-  audio.route(split, intro > 0, race?.players);
+  const cinematic = intro > 0 || !!solo?.progress.finished;
+  audio.route(split, cinematic, race?.players);
   audio.setMode(race?.resuming ? 'paused' : mode, !document.hidden && document.hasFocus(),
-    intro > 0 || !!race?.players.some(p=>p.finished));
+    cinematic || !!race?.players.some(p=>p.finished));
 }
 function onFocusChange() {
   if (document.hidden || !document.hasFocus()) pauseWhenAway();
@@ -627,6 +665,21 @@ function frame(now: number) {
     if (split) dt = 0;
     while (accumulator >= CONFIG.step) {
       accumulator -= CONFIG.step;
+      if(solo){
+        const finished=solo.progress.finished;
+        const count=solo.count;
+        if(solo.step(first.driver)) resetView(first);
+        if(solo.launched) audio.launch();
+        if(count!==solo.count) audio.signal(solo.count);
+        if(!finished && solo.progress.finished){
+          hud.classList.add('hidden');
+          markers.showGate(null,solo.direction,first.vehicle.root.position);
+          syncAudio();
+          audio.flag();
+          trial.finish(solo);
+        }
+        continue;
+      }
       if (!race) {
         if (first.driver.tick()) resetView(first);
         continue;
@@ -663,7 +716,7 @@ function frame(now: number) {
     for (const [i,{driver}] of views.entries()) {
       if (driver.wallHit) audio.wall(i,driver.wallHit);
       if (!race?.resuming) {
-        audio.update(i,driver.car,driver.input,driver.box,driver.shift,race?.players[i].finished);
+        audio.update(i,driver.car,driver.input,driver.box,driver.shift,solo?.progress.finished ?? race?.players[i].finished);
       }
       driver.wallHit = driver.shift = 0;
     }
@@ -683,8 +736,15 @@ function frame(now: number) {
     if (race) {
       markers.group.visible=!intro;
       const player = race.players[index];
-      if(!intro && !player.finished) maps[index](race,mode==='playing'?dt:0);
+      if(!intro && !player.finished) maps[index](view.driver.car,race.direction,mode==='playing'?dt:0,views[1-index].driver.car,race.interaction.recovered[index]);
       markers.showGate(player.finished ? null : player.next || (player.missed ? 0 : 1),race.direction,view.vehicle.root.position);
+    }
+    if(solo && !solo.progress.finished){
+      markers.showGate(solo.progress.next || null,solo.direction,view.vehicle.root.position);
+      if(!intro){
+        maps[0](view.driver.car,solo.direction,mode==='playing'?dt:0);
+        trial.update(solo);
+      }
     }
     const separate=Number.isFinite(race?.deadline);
     const rival=views[1-index];
@@ -709,6 +769,7 @@ function frame(now: number) {
 }
 
 function updateVehicle(view: View, dt: number) {
+  view.jets(mode==='playing' && !race?.resuming && view.driver.car.boosting,dt);
   const { driver, vehicle, animator, contact, tracks, spray } = view;
   if (race?.resuming) {
     view.visualCar = driver.car;
@@ -767,13 +828,13 @@ function renderView(view: View, dt: number) {
     const { x, y, z } = vehicle.root.position;
     const travel = Math.min(1, velocity / 38);
     const menuView = mode === 'menu';
-    const distance = menuView ? 6.15 : 7.39 + travel * .25;
-    const lateral = menuView ? 4.85 : .18 * side;
+    const distance = menuView ? menuPose.back : 7.39 + travel * .25;
+    const lateral = menuView ? menuPose.side : .18 * side;
     // The anchor travels with the vehicle. Damping only yaw keeps the
     // chase distance constant under acceleration and rapid recovery.
-    camera.position.set(x - fx * distance + fz * lateral, y + (menuView ? 1.86 : 2.92), z - fz * distance - fx * lateral);
+    camera.position.set(x - fx * distance + fz * lateral, y + (menuView ? menuPose.height : 2.92), z - fz * distance - fx * lateral);
     target.set(x + fx * 3.7, y + 1.17, z + fz * 3.7);
-    if (menuView) target.set(x + fz * 1.54, y + 1.04, z - fx * 1.54);
+    if (menuView) target.set(x + fz * menuPose.aimSide, y + menuPose.aimHeight, z - fx * menuPose.aimSide);
   }
   if (lakeInspection) {
     camera.position.set(0, 8, -30);
@@ -792,9 +853,10 @@ function renderView(view: View, dt: number) {
   }
   const index=views.indexOf(view);
   const player=race?.players[index];
-  const tracking=player?.finished;
-  const blend=intro || tracking ? shot(camera,target,visualCar,vehicle.root.position.y,index,intro,
-    tracking ? race!.shotTime(index) : 0) : 0;
+  const tracking=solo?.progress.finished ?? player?.finished;
+  const blend=solo && intro ? soloOpening(camera,target,visualCar,vehicle.root.position.y,intro)
+    : intro || tracking ? shot(camera,target,visualCar,vehicle.root.position.y,index,intro,
+    tracking ? (solo?.shotTime ?? race!.shotTime(index)) : 0) : 0;
   look.copy(target);
   if (shakeTime > 0) {
     const kick = (.022 + .096 * shake) * (shakeTime / .22) ** 2;
@@ -804,12 +866,20 @@ function renderView(view: View, dt: number) {
   }
   camera.lookAt(look);
   camera.fov = classic || lakeInspection || inspection ? 58 + Math.min(9, velocity * .2)
-    : mode === 'menu' ? THREE.MathUtils.clamp(59 / camera.aspect, 39, 78) : 48 + Math.min(4, velocity * .1);
+    : mode === 'menu' ? menuFov(camera.aspect) : 48 + Math.min(4, velocity * .1);
   // Preserve room for the instruments on narrow half-width views.
   if (split) camera.fov += THREE.MathUtils.clamp(10 / camera.aspect, 6, 17);
   if(split && mode === 'menu') camera.fov = 2*Math.atan(.51/camera.aspect)*180/Math.PI;
-  camera.fov += (2*Math.atan(.53/camera.aspect)*180/Math.PI-camera.fov)*blend;
-  camera.updateProjectionMatrix();
+  const shotFov=solo && intro ? menuFov(camera.aspect) : 2*Math.atan((solo ? .85 : .53)/camera.aspect)*180/Math.PI;
+  camera.fov += (shotFov-camera.fov)*blend;
+  // Ease the subject into the open space beside the results panel.
+  if(solo?.progress.finished){
+    const w=window.innerWidth;
+    camera.setViewOffset(w,window.innerHeight,-w*.15*blend,0,w,window.innerHeight);
+  } else {
+    if(camera.view) camera.view.enabled=false;
+    camera.updateProjectionMatrix();
+  }
   if(race) labels3d[index].update(camera,views[1-index].visualCar,names[1-index],dt,!intro&&!tracking&&!race.players[1-index].finished);
   view.snapCamera = snapCamera;
   view.cameraYaw = cameraYaw;
@@ -823,6 +893,6 @@ function renderView(view: View, dt: number) {
   const stopped = race?.complete || race?.resuming;
   const blurStrength = import.meta.env.DEV && devQuery.has('blur-test') ? 1
     : import.meta.env.DEV && devQuery.has('sharp-test') ? 0 : graphics.blur;
-  cinematic.render(speed(car), mode === 'playing' && !stopped && !tracking ? blurStrength : 0, graphics.quality, vehicle.root, world.offset, visualCar, !world.evening);
+  cinematic.render(speed(car), mode === 'playing' && !stopped && !tracking ? (car.boosting ? .25 : blurStrength) : 0, graphics.quality, vehicle.root, world.offset, visualCar, !world.evening);
 }
 requestAnimationFrame(frame);

@@ -221,7 +221,14 @@ function createGraph(ctx: AudioContext) {
           if (shift < 0) transient(160, .19, .64, buses.engine);
         }
         if (previousBoost !== car.boosting) {
-          if (car.boosting) transient(630, .31, .55, buses.effects);
+          if (car.boosting) {
+            // Ignition crack, low exhaust punch, then a swell into the jet.
+            transient(2450, .082, .42, buses.effects);
+            transient(126, .32, 1.7, buses.effects);
+            const rush=texture(buses.effects, 630, .85, .42);
+            rush.linearRampToValueAtTime(.66,t+.055);
+            rush.exponentialRampToValueAtTime(.0001,t+.42);
+          }
           else transient(car.charge > 0 ? 1800 : 380, car.charge > 0 ? .11 : .32, .34, buses.effects);
         }
         previousBoost = car.boosting;

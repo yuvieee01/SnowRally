@@ -4,7 +4,7 @@ export type KeyScheme = 'solo' | 'wasd' | 'arrows';
 const left = ['KeyW','KeyS','KeyA','KeyD','ShiftLeft','KeyE','KeyR'];
 const right = ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftRight','Enter','Backspace'];
 const bindings = {
-  solo: new Set([...left, ...right.slice(0, 5)]),
+  solo: new Set([...left, ...right.filter(code => code !== 'Backspace'), 'NumpadEnter']),
   wasd: new Set(left),
   arrows: new Set(right),
 };
@@ -25,7 +25,7 @@ export function actionsForKeys(keys: ReadonlySet<string>, scheme: KeyScheme, res
     left: pressed('KeyA', 'ArrowLeft'),
     right: pressed('KeyD', 'ArrowRight'),
     drift: pressed('ShiftLeft', 'ShiftRight'),
-    boost: keys.has(scheme === 'arrows' ? 'Enter' : 'KeyE'), reset,
+    boost: pressed('KeyE', 'Enter') || (scheme === 'solo' && keys.has('NumpadEnter')), reset,
   };
 }
 
@@ -96,7 +96,7 @@ export class Keyboard {
     this.syncShift(e);
     if (e.repeat || this.keys.has(e.code)) return;
     if (e.code.startsWith('Shift') && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.pendingShift = true;
-    if (e.code === 'KeyE' || e.code === 'Enter') this.bursts++;
+    if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'NumpadEnter') this.bursts++;
     if (e.code === 'KeyW' || e.code === 'ArrowUp') this.throttleEdge = true;
     this.keys.add(e.code);
     if (e.code === 'KeyR' || e.code === 'Backspace') this.resetPressed = true;

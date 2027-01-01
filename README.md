@@ -2,9 +2,9 @@
 
 # ❄ SNOW RALLY
 
-**One forest circuit. Two drivers. One keyboard.**
+**Chase your best time or race a friend on one keyboard.**
 
-[**▶ Play Snow Rally**](https://snow-rally-play.vercel.app/) · [Evening drive](https://snow-rally-play.vercel.app/?light=evening) · [Controls](#controls)
+[**▶ Play Snow Rally**](https://snow-rally-play.vercel.app/) · [Game modes](#game-modes) · [Controls](#controls)
 
 Desktop browser · WebGL · Solo & local split-screen
 
@@ -14,28 +14,37 @@ Desktop browser · WebGL · Solo & local split-screen
 
 Take the Nord 27 through Snowy Pine Forest. Find the grip on packed snow, let the rear slide through a bend and spend the boost you earned on the next straight. At blue hour, follow the reflective chevrons through the trees.
 
-## Choose your drive
+## Game modes
 
-**Solo Drive** · Learn the circuit at your own pace. Try both keyboard layouts, practise linking slides and find where the road turns to ice.
+Choose **1, 2, 3, 5 or 10 laps** in daylight or evening. The game picks the direction. Follow the rotating map and pass the blue gates in order.
 
-**Head-to-Head** · Share a keyboard and race with independent chase cameras, rotating maps and a stereo engine mix. Orange marks Player 1 and cyan marks Player 2, even when you pick the same paint.
+### Against the Clock
+
+Use **A / D** to preview the original Nord 27 or one of six rally liveries. Your browser remembers your paint and lighting choices and shows them on the main menu.
+
+Beat your fastest **total time** for the selected lap count. Clockwise and anticlockwise runs share the same record, in daylight or evening. At the finish, the car takes over while you compare your best lap and total time. Choose **Try again** for another run with a fresh direction draw.
+
+### Head-to-Head
+
+Two drivers share a keyboard in vertical split-screen. Orange marks Player 1 and cyan marks Player 2, even when you pick the same paint.
 
 1. Enter your names. Browse **Frost, Inferno, Arctic, Crimson, Midnight** and **Aurora** with **A / D** and **← / →**. Ready up with **F** and **Enter**.
-2. Pick **1, 2, 3, 5 or 10 laps**, daylight or evening, and your rules for contact, damage, nitro and catch-up. The game draws the direction.
-3. Press **Space** to skip the introduction. With nitro enabled, time a fresh accelerator press for **GO** to earn a launch boost.
-4. Pass the blue gates in order. The first driver across the finish line wins. The other driver has **30 seconds** to finish before a DNF.
+2. Choose your race distance and lighting. Switch contact, damage, nitro and catch-up on or off.
+3. Finish first to win. The winner’s car keeps driving automatically while the other driver has **30 seconds** to finish before a DNF.
 
-Both cars keep driving while you compare lap times, drift XP, speed, longest drift, boosts, damage and resets. **Rematch** keeps your setup, swaps the leading grid slot and draws the direction again. Session wins follow the player slots. Best laps are tracked separately for each direction in this browser tab.
+Compare times, drift XP, top speed, longest drift, boosts, damage and resets. **Rematch** keeps your setup, swaps the leading grid slot and draws the direction again. This tab tracks wins by player slot and best laps by direction. Reset the scoreboard from the results screen to start a new session.
+
+> **Perfect Launch** · Press **Space** to skip the opening camera shot. Wait for **GO**, then press **W** or **↑** right as it appears. Holding the accelerator through the countdown misses the bonus. In Head-to-Head, nitro must be enabled.
 
 ## Controls
 
-| Action | Solo | P1 · Left | P2 · Right |
+| Action | Against the Clock | P1 · Left | P2 · Right |
 |:--|:--|:--|:--|
 | Accelerate | W or ↑ | W | ↑ |
 | Brake / reverse | S or ↓ | S | ↓ |
 | Steer | A / D or ← / → | A / D | ← / → |
 | Toggle drift | Either Shift | Left Shift | Right Shift |
-| Start / cancel boost | E | E | Enter |
+| Start / cancel boost | E or Return/Enter | E | Enter |
 | Recover | R | R | Backspace |
 
 **Esc** pauses or resumes. **M** toggles master mute. Press **/** or **?** to bring back the driving guide.
