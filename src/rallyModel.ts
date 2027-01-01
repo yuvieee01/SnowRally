@@ -428,13 +428,11 @@ export function createVehicle() {
 export function ghostFinish(rig: VehicleRig) {
   const originals = new Map<T.Mesh, T.Material>();
   const faded = new Map<T.Material, T.Material>();
-  return (active: boolean) => {
+  function swap(active: boolean) {
     if (active === (originals.size > 0)) return;
     if (!active) {
       originals.forEach((paint, mesh) => mesh.material = paint);
-      faded.forEach(paint => paint.dispose());
       originals.clear();
-      faded.clear();
       return;
     }
     for (const part of [rig.suspension, ...rig.wheels.map(w => w.pivot)]) {
@@ -449,8 +447,14 @@ export function ghostFinish(rig: VehicleRig) {
           copy.depthWrite = false;
           faded.set(paint, copy);
         }
-        mesh.material = faded.get(paint);
+        mesh.material = faded.get(paint)!;
       });
     }
-  };
+  }
+  // Six fixed liveries bound this cache. Retain programs across recoveries.
+  return Object.assign(swap, { dispose() {
+    swap(false);
+    faded.forEach(paint => paint.dispose());
+    faded.clear();
+  }});
 }

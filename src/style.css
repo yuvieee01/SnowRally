@@ -217,13 +217,34 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd080;outline-offse
 
 /* Keep both moving cars clear above the existing race controls. */
 body:has(#race-end[open]) .hud{display:none}
-#race-end::backdrop{background:linear-gradient(transparent 62%,#06101b88)}
-#race-end{inset:auto 0 3vh;margin:auto;width:min(860px,94vw);display:none;
-  padding:14px 22px;background:#071421c9;box-shadow:none;border-radius:3px}
-#race-end[open]{display:grid;grid-template-columns:1fr auto auto;align-items:center;column-gap:20px}
-#race-end :is(.eyebrow,h2,#classification){grid-column:1}
-#race-end h2{font-size:clamp(17px,2.4vh,30px);margin:4px 0;overflow-wrap:anywhere}
-#classification p{font-size:clamp(11px,1.5vh,15px);margin:2px 0;color:#e5edf5}
-#race-end button{grid-row:1/4;margin:0;width:auto;gap:16px}
-#new-race{grid-column:2}
-#leave-race{grid-column:3}
+/* Full-screen timing sheet. Keep the tracking shots visible on both sides. */
+#race-end::backdrop{background:#07111e32}
+#race-end{inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;background:transparent;padding:2vh 0;box-shadow:none;font-variant-numeric:tabular-nums}
+#race-end[open]{display:grid;place-items:center}
+.finish-sheet{width:min(47vw,clamp(475px,61vh,700px));background:#091520ec;padding:2.1vh 2em 1.4vh;border-top:3px solid #eec780;text-align:center;font-size:clamp(13px,1.7vh,20px);box-shadow:0 12px 46px #040a1250;animation:grid-in .24s ease-out}
+.finish-kicker,.finish-meta,.finish-sheet tfoot th[colspan]{font-size:.8em;letter-spacing:.14em;text-transform:uppercase;font-weight:800;white-space:pre;color:#f7d594}
+.finish-kicker{display:flex;align-items:center;justify-content:center;gap:1em}
+.finish-kicker i{width:3.6em;height:1.2em;transform:skew(-16deg);background:conic-gradient(#eed196 25%,transparent 0 50%,#eed196 0 75%,transparent 0) 0 0/1.2em 1.2em}
+#winner{margin:.45vh 0;font-size:2.65em;line-height:1.12;font-style:italic;font-weight:950;letter-spacing:-.04em;text-transform:uppercase;color:var(--id);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finish-meta{color:white;letter-spacing:.09em;font-size:.9em}
+.finish-sheet table{table-layout:fixed;width:100%;border-collapse:collapse;margin:1.6vh 0 .6vh;animation:grid-in .29s ease-out}
+.finish-sheet th,.finish-sheet td{padding:.48vh .4em;text-align:right;border-bottom:1px solid #acbfd423;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.finish-sheet th:first-child{text-align:left;width:32%;font-weight:580;color:#ced9e3}
+.finish-sheet td{font-weight:720}
+.finish-sheet thead th,.finish-sheet tfoot tr:nth-child(2) td{color:var(--id);font-size:1.12em;font-weight:900;font-style:italic}
+.finish-sheet thead,.finish-sheet tfoot tr:first-child{background:#abc7e413}
+.finish-sheet tfoot th[colspan]{padding:.9vh .6em;color:#ecce95;text-align:center;letter-spacing:.06em}
+.finish-sheet td.record{color:#ffdc97}
+.finish-sheet td.dnf{color:#ff967c}
+.finish-sheet small{font-size:.78em;color:#b0c2d1}
+#rematch{margin:1.4vh auto .6vh;justify-content:center;gap:1em;text-transform:uppercase;font-style:italic;font-size:1.25em;font-weight:900;padding:1.15vh;border-radius:2px}
+.finish-sheet nav{display:grid;grid-template-columns:1fr 1fr;gap:.4vh .45em}
+.finish-sheet button:not(.primary){background:#26384a94;font-size:.92em;font-weight:650;border:0;padding:.85vh .6em}
+.finish-sheet #reset-session{margin-top:.65vh;background:none;color:#bdcedf;font-size:.83em}
+.finish-sheet button:not(.primary):hover{background:#38516a;color:white}
+@media(max-height:740px){.finish-sheet{padding-top:1.4vh}.finish-sheet th,.finish-sheet td{padding-block:.36vh}}
+.finish-sheet thead .crew0::before,.finish-sheet thead .crew1::before{font-size:.7em;opacity:.85;margin-right:.6em}
+.finish-sheet thead .crew0::before{content:'P1'}
+.finish-sheet thead .crew1::before{content:'P2'}
+#winner{font-size:clamp(22px,3.8vh,48px)}
+.finish-sheet tfoot th[colspan]{white-space:normal;overflow-wrap:anywhere}

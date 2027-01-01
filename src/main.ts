@@ -147,6 +147,7 @@ scene.add(markers.group,boards.group);
 const labels3d=[rivalLabel(scene,0),rivalLabel(scene,1)];
 const soloGraphics = loadGraphics();
 let graphics = soloGraphics;
+let multiplayerGraphics: typeof graphics | undefined;
 const contactMaterial = new THREE.MeshBasicMaterial({
   map: contactOcclusionTexture(), transparent: true, opacity: .91, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -1,
@@ -181,6 +182,7 @@ function makeView(vehicle: ReturnType<typeof createVehicle>, prefix = '') {
 type View = ReturnType<typeof makeView>;
 const first = makeView(createVehicle());
 const views = [first];
+const activeLights = [...first.headlights.lights];
 lighting(world.initial);
 const { vehicle, tracks, spray } = first;
 const soloHint = el('driving-hint').innerHTML;
@@ -188,6 +190,8 @@ const rightHud = el('right-hud');
 
 function removeSecond() {
   const second = views.pop()!;
+  first.ghost.dispose();
+  second.ghost.dispose();
   second.driver.keyboard.dispose();
   second.cinematic.dispose();
   scene.remove(second.vehicle.root, second.tracks.mesh, second.spray.mesh);
@@ -247,8 +251,8 @@ function applyGraphics() {
     camera.updateProjectionMatrix();
     cinematic.resize(width, window.innerHeight, ratio);
   }
-  world.pond.setResolution(graphics.quality === 'high' ? 512 : graphics.quality === 'medium' ? 256 : 128);
-  const shadowSize = graphics.quality === 'high' ? 2048 : graphics.quality === 'medium' ? 1280 : 768;
+  world.pond.setResolution(graphics.quality === 'high' ? (split ? 384 : 512) : graphics.quality === 'medium' ? (split ? 192 : 256) : 128);
+  const shadowSize = graphics.quality === 'high' ? (split ? 1536 : 2048) : graphics.quality === 'medium' ? (split ? 1024 : 1280) : 768;
   if (world.sun.shadow.mapSize.x !== shadowSize) {
     world.sun.shadow.map?.dispose(); world.sun.shadow.map = null;
     world.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -324,8 +328,10 @@ function configureSplit(active: boolean) {
   markers.group.visible = active;
   if (active) views.push(makeView(secondVehicle(vehicle), 'p2-'));
   else removeSecond();
+  activeLights.length = 0;
+  for (const view of views) activeLights.push(...view.headlights.lights);
   world.pond.setSplit(active);
-  graphics = active ? { ...soloGraphics } : soloGraphics;
+  graphics = active ? (multiplayerGraphics ??= { ...soloGraphics }) : soloGraphics;
   document.body.classList.toggle('split', active);
   el('restart').textContent = active ? 'Restart race' : 'Restart drive';
   rightHud.classList.toggle('hidden', !active);
@@ -350,6 +356,7 @@ function lighting(on:boolean){
 }
 const lightChoice=setup.querySelector<HTMLInputElement>('[value="Evening"]')!;
 setup.querySelector('form')!.onchange=()=>lighting(lightChoice.checked);
+let resumePreview=false;
 const openDrivers = paddock(setup, picks=>{
   if(!picks) {
     boards.orient(1);
@@ -360,7 +367,8 @@ const openDrivers = paddock(setup, picks=>{
     resetView(first);
     return;
   }
-  if(!split) {
+  if(!split || resumePreview) {
+    resumePreview=false;
     configureSplit(true);
     views.forEach((v,i)=>{
       v.driver.start(i?'arrows':'wasd',Object.assign(createCar(),spawnAt(i?.38:0)));
@@ -376,12 +384,15 @@ setup.onclose=()=>{
   document.body.classList.remove('setting');
   if(!race) audio.soundtrack(false);
 };
-function openSetup() {
-  audio.soundtrack(true);
+function drawDirection() {
   direction = Math.random() < .5 ? 1 : -1;
   el('direction').textContent = direction === 1 ? 'Clockwise' : 'Anticlockwise';
+}
+function openSetup(step=0) {
+  audio.soundtrack(true);
+  drawDirection();
   document.body.classList.add('setting');
-  openDrivers();
+  openDrivers(step);
 }
 function restart() {
   clearInteraction();
@@ -396,6 +407,15 @@ function restart() {
   setMode('playing', true);
   boards.orient(race?.direction ?? 1);
   if (race) {
+    // Both rigs use the same shader variants. Warm the body and wheels
+    // before the grid instead of linking new programs on the first reset.
+    first.ghost(true);
+    try {
+      first.cinematic.prepareRecovery(renderer,scene,first.vehicle.suspension);
+      first.cinematic.prepareRecovery(renderer,scene,first.vehicle.wheels[0].pivot);
+    } finally {
+      first.ghost(false);
+    }
     intro=introLength;
     broadcast.hidden=false;
     broadcast.querySelector('span')!.textContent=race.label+'   /   '+race.settings.laps+' LAP'+(race.settings.laps===1?'':'S');
@@ -425,7 +445,7 @@ window.addEventListener('keydown',e=>{
   }
 });
 el('drive').onclick = restart;
-el('duel').onclick = openSetup;
+el('duel').onclick = () => openSetup();
 el('start-race').onclick = e => {
   e.preventDefault();
   if(!setup.open || race) return;
@@ -508,24 +528,30 @@ blur.oninput = () => { graphics.blur = Number(blur.value) / 100; if (!split) sav
 el('close-guide').onclick = () => guide.close();
 el('pause').onclick = () => setMode('paused');
 el('resume').onclick = () => setMode('playing');
-function leave(setupAgain = false) {
+function leave(setupAgain = false, step=0) {
   intro=0; broadcast.hidden=true;document.body.classList.remove('introducing');
   result.close();
   setMode('menu');
   clearInteraction();
   hud.classList.remove('won');
   rightHud.classList.remove('won');
+  if (setupAgain && step) {
+    resumePreview=true;
+    openSetup(step);
+    return;
+  }
   first.paint(-1);
   configureSplit(false);
   lighting(world.initial);
   boards.orient(1);
   first.driver.start('solo');
   resetView(first);
-  if (setupAgain) openSetup();
+  if (setupAgain) openSetup(step);
   else audio.soundtrack(false);
 }
 function confirmAction(title: string, action: () => void) {
   if (!race) return action();
+  confirmation.querySelector('p')!.textContent='Current race progress will be lost.';
   el('confirm-title').textContent = title;
   confirmation.returnValue = '';
   confirmation.onclose = () => {
@@ -537,6 +563,19 @@ el('restart').onclick = () => confirmAction('Restart race?', restart);
 el('menu-return').onclick = () => confirmAction('Leave race?', () => leave());
 el('setup-return').onclick = () => confirmAction('Change race settings?', () => leave(true));
 el('new-race').onclick = () => leave(true);
+el('paints').onclick = () => leave(true,1);
+el('rules').onclick = () => leave(true,2);
+el('rematch').onclick = () => {
+  if (!result.open || !race?.complete) return;
+  result.close();
+  drawDirection();
+  front = 1-front;
+  restart();
+};
+// P2's held boost key must not activate the focused rematch button.
+window.addEventListener('keydown', e=>{
+  if ((result.open || confirmation.open) && e.repeat && (e.key==='Enter'||e.code==='Space')) e.preventDefault();
+},true);
 el('leave-race').onclick = () => leave();
 result.oncancel = e => e.preventDefault();
 pauseDialog.addEventListener('cancel', e => { e.preventDefault(); setMode('playing'); });
@@ -632,10 +671,7 @@ function frame(now: number) {
 
   // Update both cars before either camera can see them.
   for (const view of views) updateVehicle(view, dt);
-  if (world.evening) {
-
-    if (!Number.isFinite(race?.deadline)) boards.illuminate(views.flatMap(v=>v.headlights.lights));
-  }
+  if (world.evening && !Number.isFinite(race?.deadline)) boards.illuminate(activeLights);
   const width = window.innerWidth / views.length;
   if (split) renderer.setScissorTest(true);
   // Offscreen composer passes own their whole targets. Scissor the final canvas pass.

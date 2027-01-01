@@ -1,3 +1,4 @@
+import { RaceMetrics, type Classification, type Standing } from './results.ts';
 import { CONFIG } from './config.ts';
 import { Progress, type Direction } from './course.ts';
 import { neutral, type Driver } from './driver.ts';
@@ -14,6 +15,8 @@ const launchWindow = Math.round(launchWindowSeconds*hz);
 const launchTicks = Math.round(.05*CONFIG.boostCapacity/24*hz);
 
 class Racer extends Progress {
+  metrics = new RaceMetrics();
+  result?: Standing;
   nitro = true;
   assist = 0;
   pressed = false;
@@ -23,6 +26,7 @@ class Racer extends Progress {
 }
 
 export class Race {
+  classification?: Classification;
   players = [new Racer(), new Racer()];
   drivers: Driver[];
   interaction: Interaction;
@@ -128,6 +132,7 @@ export class Race {
         }
       }
       if (pair.recovered[i]) {
+        p.metrics.recover(false);
         p.wrong = p.away = p.assist = p.burst = p.perfect = 0;
         p.missed = p.pressed = false;
       }
@@ -160,6 +165,14 @@ export class Race {
     if (a.finished || b.finished) first = (a.finish ?? Infinity) <= (b.finish ?? Infinity);
     a.position = first ? 1 : 2;
     b.position = 3-a.position;
+    if (Number.isFinite(this.deadline)) {
+      this.players.forEach((p,i)=>{
+        if (p.finished && !p.result) p.result=p.metrics.freeze(p,this.drivers[i].car.xp);
+      });
+      if (this.complete) this.classification = Object.freeze({
+        direction:this.direction, rows:Object.freeze([a.result!,b.result!])
+      });
+    }
     return hit;
   }
 }

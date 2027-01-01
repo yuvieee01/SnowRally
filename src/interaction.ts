@@ -111,6 +111,7 @@ export class Interaction {
         continue;
       }
       const reset = driver.tick({ damage: this.rules.damage, pushing: !classified && this.pushing, race: racers?.[i] });
+      if (reset === "manual") racers?.[i].metrics?.recover(true);
       if (reset) this.protect(driver, classified ? undefined : drivers[1-i].car, i, reset === 'manual');
     }
     for (const [i] of drivers.entries()) {
@@ -137,6 +138,8 @@ export class Interaction {
     const severity = Math.min(1, closing / 30);
     if (!this.rules.damage) return severity;
     for (const [i, driver] of drivers.entries()) {
+      const metrics = racers?.[i].metrics;
+      if (metrics) metrics.damage += severity * 32;
       driver.car.damage += severity * 32;
       if (driver.car.damage >= CONFIG.damageLimit) {
         recover(driver.car);

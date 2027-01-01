@@ -297,3 +297,54 @@ for(const dir of [1,-1] as const) for(const timeout of [true,false]){
     assert.ok(race.shotTime(first)>age+75 && race.shotTime(1-first)>=75);
   });
 }
+
+test('race counters exclude grid, launch, empty boost, cancellation and automatic recovery',()=>{
+  const {race,run,key,a}=setup();
+  const m=race.players[0].metrics;
+  run(359);key('KeyW');key('KeyE');run(1);
+  assert.equal(m.top,0);
+  run(1);assert.ok(race.launched);assert.equal(m.boosts,0);
+  key('KeyE',false);a.vz=18;a.charge=30;
+  key('KeyE');run(10);assert.equal(m.boosts,1);
+  key('KeyE',false);key('KeyE');run(1);assert.equal(m.boosts,1);
+  key('KeyE',false);key('KeyE');a.charge=.01;run(1);assert.equal(m.boosts,2);
+  const top=m.top;
+  key('KeyR');run(1);assert.equal(m.resets,1);
+  a.x=300;a.vx=200;run(1);
+  assert.equal(m.top,top);assert.equal(m.resets,1);
+  assert.equal(race.players[1].metrics.resets,0);
+  assert.equal(race.players[1].metrics.boosts,0);
+});
+
+test('record bank damage before repair and include later damage only when enabled',()=>{
+  for(const damage of [true,false]){
+    const {race,run,a}=setup(1,{damage});
+    run(360);
+    const m=race.players[0].metrics;
+    for(let j=0;j<10;j++){
+      Object.assign(a,{x:162.999,z:0,yaw:Math.PI/2,vx:30,vz:0,impactCooldown:0});
+      run(1);
+    }
+    assert.equal(m.damage,damage?10*CONFIG.impactDamage:0);
+    assert.equal(m.resets,0);
+  }
+});
+
+test('physical drift duration and XP freeze on classification',()=>{
+  const {race,run,key,a}=setup();
+  run(360);key('ShiftLeft');run(20);
+  const p=race.players[0];assert.equal(p.metrics.longest,0);
+  a.vz=23;key('KeyA');run(66);
+  assert.ok(p.metrics.longest>0 && p.metrics.longest<=66*CONFIG.step && a.xp>0);
+  key('KeyR');run(1);
+  Object.assign(a,{x:150,z:-.03,vz:19,vx:0,yaw:0});
+  p.next=gateCount;run(1);
+  const row=p.result!;
+  assert.ok(Object.isFrozen(row));assert.equal(row.xp,Math.floor(a.xp));
+  assert.equal(row.finish,p.best);assert.equal(row.position,1);
+  assert.equal(race.classification,undefined);
+  run(3601);assert.equal(race.classification!.rows[0],row);
+  const dnf=race.classification!.rows[1];
+  assert.ok(dnf.dnf && !dnf.finish && !Number.isFinite(dnf.best));
+  assert.ok(Object.isFrozen(race.classification!.rows));
+});

@@ -22,6 +22,7 @@ export function saveGraphics(settings: GraphicsSettings) {
 export class CinematicRenderer {
   private composer: EffectComposer;
   private grade: ShaderPass;
+  private rotation = new THREE.Quaternion();
   private eye = new THREE.Vector3();
   private camera: THREE.Camera;
   constructor (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
@@ -100,6 +101,16 @@ export class CinematicRenderer {
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
   }
+  prepareRecovery(renderer: THREE.WebGLRenderer, scene: THREE.Scene, car: THREE.Object3D) {
+    // Compile for the same linear output as the race pass, not the canvas.
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(this.composer.readBuffer);
+      renderer.compile(car, this.camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
   dispose() {
     for (const pass of this.composer.passes) pass.dispose();
     this.composer.dispose();
@@ -116,7 +127,7 @@ export class CinematicRenderer {
     u.depthMap.value = this.composer.readBuffer.depthTexture;
     u.local.value.copy(root.matrixWorld).invert().multiply(camera.matrixWorld);
     u.unproject.value.copy(camera.projectionMatrixInverse);
-    u.travel.value.set(motion.vx, 0, motion.vz).applyQuaternion(camera.quaternion.clone().invert());
+    u.travel.value.set(motion.vx, 0, motion.vz).applyQuaternion(this.rotation.copy(camera.quaternion).invert());
     u.turn.value = .55 * THREE.MathUtils.clamp(motion.yawRate, -1, 1);
     u.shutter.value = THREE.MathUtils.smoothstep(speed, 3, 19) * blur * .051;
     u.detail.value = quality === 'high' ? 2 : quality === 'medium' ? 1 : 0;

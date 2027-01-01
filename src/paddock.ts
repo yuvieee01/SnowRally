@@ -8,7 +8,7 @@ const route = Array.from({length:SAMPLES},(_,i)=>{
   return p.x.toFixed(1)+','+(-p.z).toFixed(1);
 }).join(' ');
 const grid = new Grid();
-export const names = grid.names;
+export const names = grid.names, picks = grid.picks;
 const key = 'sr-drivers';
 const nav=(title:string,id:string)=>`<div class="pit-nav"><button type="button" class="back">← Back</button>
 <button type="button" class="primary" id="${id}">${title} <span>↗</span></button></div>`;
@@ -97,5 +97,10 @@ export function paddock(dialog:HTMLDialogElement, preview:(picks:number[]|null)=
     e.preventDefault();
     if(!e.repeat){click();change(Math.floor(k/3),[-1,1,0][k%3]);}
   };
-  return ()=>{grid.ready.fill(false);dialog.showModal();show(0);};
+  return (step=0)=>{
+    grid.ready.fill(step===2);
+    dialog.showModal();
+    if(step===2) refresh();
+    show(step);
+  };
 }

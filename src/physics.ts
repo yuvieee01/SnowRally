@@ -42,7 +42,7 @@ function updateDriftSide(car: Car, held: boolean, command: number, forward: numb
   }
 }
 
-export type RaceModifiers = { assist: number; launch: boolean; nitro: boolean; finished: boolean };
+export type RaceModifiers = { metrics?: import("./results.ts").RaceMetrics; assist: number; launch: boolean; nitro: boolean; finished: boolean };
 export type ContactRules = { damage: boolean; pushing: boolean; race?: RaceModifiers };
 export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, rules?: ContactRules) {
   if (input.reset) { recover(car); return; }
@@ -85,7 +85,10 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
   if (race?.nitro === false) car.boosting = false;
   else if (input.boostPressed ?? (input.boost && !car.boostHeld)) {
     if (car.boosting) car.boosting = false;
-    else if (car.charge > 0 && forward > 3) car.boosting = true;
+    else if (car.charge > 0 && forward > 3) {
+      car.boosting = true;
+      if (race?.metrics) race.metrics.boosts++;
+    }
   }
   car.boostHeld = input.boost;
   const spending = car.boosting && car.charge > 0;
@@ -161,6 +164,7 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
   const actualLateral = car.vx * Math.cos(car.yaw) - car.vz * Math.sin(car.yaw);
   car.slip = Math.atan2(actualLateral * Math.sign(actualForward || 1), Math.max(0.01, Math.abs(actualForward)));
   car.drift = input.drift && actualForward > CONFIG.driftMinSpeed && Math.abs(car.slip) > CONFIG.driftMinAngle && Math.abs(car.slip) < CONFIG.maxDriftAngle;
+  race?.metrics?.sample(speed(car), car.drift);
   if (car.drift) {
     const reward = Math.min(1, Math.abs(car.slip) * 1.8) * dt;
     car.xp += reward * 12;
@@ -192,7 +196,11 @@ export function stepCar(car: Car, input: Actions, dt: number, sensitivity = 1, r
     if (fresh) {
       car.vx *= CONFIG.wallScrub; car.vz *= CONFIG.wallScrub;
       car.yawRate *= 0.6;
-      if (rules?.damage !== false) car.damage += CONFIG.impactDamage * clamp(outward / CONFIG.wallFullImpact, 0.15, 1);
+      if (rules?.damage !== false) {
+        const damage = CONFIG.impactDamage * clamp(outward / CONFIG.wallFullImpact, 0.15, 1);
+        car.damage += damage;
+        if (race?.metrics) race.metrics.damage += damage;
+      }
       car.impactCooldown = CONFIG.recoveryDelay;
     }
     if (car.damage >= CONFIG.damageLimit) recover(car);

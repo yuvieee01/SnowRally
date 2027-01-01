@@ -106,3 +106,23 @@ test('vehicle rig shares geometry but keeps independent wheel transforms and bra
   const first = one.suspension.children[0].children[0], second = two.suspension.children[0].children[0];
   assert.ok('geometry' in first && 'geometry' in second && first.geometry === second.geometry);
 });
+
+test('recovery reuses temporary materials and frees them on exit without disposing paint',async()=>{
+  const { ghostFinish }=await import('../src/rallyModel.ts');
+  const rig=createVehicle();
+  const ghost=ghostFinish(rig);
+  const panel=rig.suspension.children[0].children[0] as import('three').Mesh;
+  const original=panel.material;
+  ghost(true);
+  const temporary=panel.material as import('three').Material;
+  let disposed=0;
+  temporary.addEventListener('dispose',()=>disposed++);
+  assert.notEqual(temporary,original);
+  ghost(false);
+  assert.equal(panel.material,original);
+  ghost(true);
+  assert.equal(panel.material,temporary);
+  ghost.dispose();
+  assert.equal(disposed,1);
+  assert.equal(panel.material,original);
+});

@@ -1,12 +1,53 @@
-# Snow Rally
+<div align="center">
 
-**A browser-based winter rally driving prototype.**
+# ❄ SNOW RALLY
 
-Drive a rally car through a snowy forest circuit, drift on bends and earn nitro for a boost burst. Built for desktop browsers with WebGL and keyboard controls.
+**One forest circuit. Two drivers. One keyboard.**
 
-## Play locally
+[**▶ Play Snow Rally**](https://snow-rally-play.vercel.app/) · [Evening drive](https://snow-rally-play.vercel.app/?light=evening) · [Controls](#controls)
 
-Requires Node.js 22.12 or newer and npm.
+Desktop browser · WebGL · Solo & local split-screen
+
+</div>
+
+---
+
+Take the Nord 27 through Snowy Pine Forest. Find the grip on packed snow, let the rear slide through a bend and spend the boost you earned on the next straight. At blue hour, follow the reflective chevrons through the trees.
+
+## Choose your drive
+
+**Solo Drive** · Learn the circuit at your own pace. Try both keyboard layouts, practise linking slides and find where the road turns to ice.
+
+**Head-to-Head** · Share a keyboard and race with independent chase cameras, rotating maps and a stereo engine mix. Orange marks Player 1 and cyan marks Player 2, even when you pick the same paint.
+
+1. Enter your names. Browse **Frost, Inferno, Arctic, Crimson, Midnight** and **Aurora** with **A / D** and **← / →**. Ready up with **F** and **Enter**.
+2. Pick **1, 2, 3, 5 or 10 laps**, daylight or evening, and your rules for contact, damage, nitro and catch-up. The game draws the direction.
+3. Press **Space** to skip the introduction. With nitro enabled, time a fresh accelerator press for **GO** to earn a launch boost.
+4. Pass the blue gates in order. The first driver across the finish line wins. The other driver has **30 seconds** to finish before a DNF.
+
+Both cars keep driving while you compare lap times, drift XP, speed, longest drift, boosts, damage and resets. **Rematch** keeps your setup, swaps the leading grid slot and draws the direction again. Session wins follow the player slots. Best laps are tracked separately for each direction in this browser tab.
+
+## Controls
+
+| Action | Solo | P1 · Left | P2 · Right |
+|:--|:--|:--|:--|
+| Accelerate | W or ↑ | W | ↑ |
+| Brake / reverse | S or ↓ | S | ↓ |
+| Steer | A / D or ← / → | A / D | ← / → |
+| Toggle drift | Either Shift | Left Shift | Right Shift |
+| Start / cancel boost | E | E | Enter |
+| Recover | R | R | Backspace |
+
+**Esc** pauses or resumes. **M** toggles master mute. Press **/** or **?** to bring back the driving guide.
+
+> **Try this on your first lap**<br>
+> Tap Shift before a bend, then steer in at speed. Ease off the steering to hold the slide. Countersteer and let the wheels settle to regain grip. A controlled slide earns XP and nitro. Tap boost a second time to save some for the next straight.
+
+A manual recovery in Head-to-Head costs a quarter of your remaining boost. Automatic recovery keeps it all. Both preserve XP.
+
+## Run locally
+
+Built with TypeScript, Three.js and Vite. Use Node.js 22.12 or newer and npm.
 
 ```sh
 git clone https://github.com/yuvieee01/SnowRally.git
@@ -15,77 +56,8 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite.
+Open the local address printed by Vite. Run `npm test` for the regression suite, then `npm run build` and `npm run preview` to try the production build.
 
-## Head-to-Head
+## Soundtrack
 
-Choose **Head-to-Head** to race a friend on one keyboard with separate chase cameras. Enter your names and pick a livery for each car. Use **A / D** and **← / →** to browse, then **F** and **Enter** to ready up. Matching colours are welcome.
-
-Choose daylight or evening in Snowy Pine Forest. Pick **1, 2, 3, 5 or 10 laps** and choose whether to allow contact, damage, nitro and catch-up assistance. The game picks clockwise or anticlockwise for both drivers.
-
-Press **Space** to skip the introduction. Follow your rotating map and look for the other driver’s name above their car. Orange identifies P1 and cyan identifies P2.
-
-Time a fresh press of **W** or **↑** just as **GO** appears for a free nitro launch. Drive through the glowing blue checkpoints and cross the black-and-white grid to complete each lap. Checkpoints reach both snowbanks. Follow the chevrons through bends and listen for each car on its side of the stereo mix. The winner’s car keeps driving automatically while the other driver has up to 30 seconds to cross the line. Both cars keep driving under independent cameras behind the results until you start another race or leave. Times and scores stay locked.
-
-A manual recovery costs a quarter of your remaining boost. Automatic recovery keeps it all. Both keep your XP. A translucent car can drive through its opponent for at least two seconds and becomes solid again once clear.
-
-| Action | Left · P1 | Right · P2 |
-| --- | --- | --- |
-| Drive | WASD | Arrow keys |
-| Toggle drift | Left Shift | Right Shift |
-| Start or cancel boost | E | Enter |
-| Recover nearby | R | Backspace |
-
-Press **/** or **?** to show the controls again. **Esc** pauses both views. Resume starts a shared three-second countdown.
-
-## Solo controls
-
-| Action | Key |
-| --- | --- |
-| Accelerate | W or ↑ |
-| Brake / reverse | S or ↓ |
-| Steer | A / D or ← / → |
-| Drift | Tap either Shift to arm or cancel |
-| Start / cancel boost | E |
-| Recover nearby | R |
-| Master mute | M |
-| Pause / resume | Esc |
-
-Mix WASD and arrow keys freely. Steering sensitivity is fixed at 200%. Graphics start at Medium with 50% motion blur. Your graphics and audio preferences are saved locally. Use the circular arrow in either settings panel to restore its defaults.
-
-While drifting, steer in for more angle, let go of steering to hold a shallower slide, or countersteer to swing the other way. A good drift corners tighter than normal steering and fills the boost meter.
-
-After countersteering, centre the wheels and let the car settle to disarm drift automatically. Press **E** to boost until empty, or press it again to save the remaining charge.
-
-## Current features
-
-- A close chase camera through snow-covered pines and banked forest bends
-- Simcade driving, drifting and earned boost
-- Different snow and ice traction
-- Boundary collisions and nearby recovery
-- A wide-body rally hatchback with working brake lights, animated suspension and winter tires
-- Powder that fans out as you slide, fresh tire marks and reflective lake ice
-- Winter daylight, long shadows and adjustable motion blur across three graphics presets
-- Digital speed, a segmented tachometer, automatic gears and a boost gauge
-- Dynamic engine, snow, ice and wind sounds with separate volume controls
-
-For evening light, add `?light=evening` to the game URL. For the wider chase view, use `?camera=classic`. Combine them with `?light=evening&camera=classic`.
-
-## Music
-
-[Goliath](https://www.scottbuckley.com.au/library/goliath/) by Scott Buckley starts on your first main-menu interaction and continues through Solo Drive. Pausing lowers the music temporarily. [Simulacra](https://www.scottbuckley.com.au/library/simulacra/) by Scott Buckley plays throughout Head-to-Head. Both tracks are supplied unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-## Development
-
-Built with TypeScript, Three.js and Vite.
-
-```sh
-npm test
-npm run build
-```
-
-For a production preview, run `npm run preview` after building.
-
-## Deploy
-
-Import the repository into Vercel. The included configuration builds with `npm run build` and serves `dist`.
+[**Goliath**](https://www.scottbuckley.com.au/library/goliath/) accompanies the menu and solo driving. [**Simulacra**](https://www.scottbuckley.com.au/library/simulacra/) plays during Head-to-Head. Both tracks are by **Scott Buckley**, used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -58,6 +58,7 @@ export class TireTracks {
   clear() { this.previous = []; this.cursor = 0; this.count = 0; this.geometry.setDrawRange(0, 0); }
   update(car: Car) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
+    const start = this.cursor;
     let wheel = 0, changed = false;
     for (const x of [-0.96, 0.96]) for (const z of [-1.18, 1.18]) {
       const px = car.x + c * x + s * z, pz = car.z - s * x + c * z;
@@ -84,9 +85,15 @@ export class TireTracks {
       this.previous[wheel++] = { x: px, z: pz, length: old.length + distance };
     }
     if (changed) {
-      this.geometry.attributes.position.needsUpdate = true;
-      this.geometry.attributes.uv.needsUpdate = true;
-      this.geometry.attributes.color.needsUpdate = true;
+      // Upload only the new wheel quads, splitting a wrap at the pool boundary.
+      for (const key of ['position','uv','color']) {
+        const attr = this.geometry.getAttribute(key) as THREE.BufferAttribute;
+        const stride = attr.itemSize * 4;
+        const end = this.cursor < start ? CAPACITY : this.cursor;
+        attr.addUpdateRange(start*stride,(end-start)*stride);
+        if (end === CAPACITY && this.cursor) attr.addUpdateRange(0,this.cursor*stride);
+        attr.needsUpdate = true;
+      }
       this.geometry.setDrawRange(0, this.count * 6);
     }
   }
